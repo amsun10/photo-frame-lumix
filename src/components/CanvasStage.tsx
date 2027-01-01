@@ -3,7 +3,12 @@ import { Eye, FolderOpen, ImagePlus, Sparkles } from 'lucide-react';
 import { formatRatioName, getPaperLabel } from '../constants/papers';
 import type { BackdropId, CropState, FrameSettings, PhotoItem } from '../types';
 import { hasActiveFilter } from '../utils/filterEngine';
-import { ensureFontsLoaded, preloadCustomLogo, renderFramedPhoto } from '../utils/frameRenderer';
+import {
+  ensureFontsLoaded,
+  preloadCustomLogo,
+  renderFramedPhoto,
+  type TitleOverlayInfo,
+} from '../utils/frameRenderer';
 import { computeFrameLayout } from '../utils/layoutEngine';
 
 interface CanvasStageProps {
@@ -11,6 +16,7 @@ interface CanvasStageProps {
   settings: FrameSettings;
   backdrop: BackdropId;
   onCropChange: (crop: CropState) => void;
+  onTitleChange: (title: string) => void;
   onImportClick: () => void;
   onLoadDemo: () => void;
 }
@@ -20,14 +26,19 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
   settings,
   backdrop,
   onCropChange,
+  onTitleChange,
   onImportClick,
   onLoadDemo,
 }) => {
   const viewportRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
   const [boxSize, setBoxSize] = useState({ w: 800, h: 600 });
   const [logoReadyTick, setLogoReadyTick] = useState(0);
   const [comparingOriginal, setComparingOriginal] = useState(false);
+  const [titleZone, setTitleZone] = useState<TitleOverlayInfo | null>(null);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const titleBackupRef = useRef('');
 
   const dragRef = useRef<{
     startX: number;
@@ -110,17 +121,35 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
   );
 
   useEffect(() => {
+    setEditingTitle(false);
+  }, [photo?.id, settings.template]);
+
+  useEffect(() => {
+    if (editingTitle) {
+      requestAnimationFrame(() => {
+        titleInputRef.current?.focus();
+        titleInputRef.current?.select();
+      });
+    }
+  }, [editingTitle]);
+
+  useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !photo || !previewLayout) return;
+    if (!canvas || !photo || !previewLayout) {
+      setTitleZone(null);
+      return;
+    }
     canvas.width = previewLayout.canvasW;
     canvas.height = previewLayout.canvasH;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    renderFramedPhoto(ctx, photo, settings, previewLayout, {
+    const zone = renderFramedPhoto(ctx, photo, settings, previewLayout, {
       showGuides: settings.showSafeMarginGuide,
       bypassFilter: comparingOriginal,
+      hideTitleForInlineEdit: editingTitle,
     });
-  }, [photo, settings, previewLayout, logoReadyTick, comparingOriginal]);
+    setTitleZone(zone);
+  }, [photo, settings, previewLayout, logoReadyTick, comparingOriginal, editingTitle]);
 
   // Fit CSS dimensions tightly inside viewport without distorting aspect ratio
   const displayStyle = useMemo(() => {
@@ -187,6 +216,25 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     });
   };
 
+  const cssWidth = displayStyle ? parseFloat(displayStyle.width) : 0;
+  const cssScale = previewLayout && cssWidth > 0 ? cssWidth / previewLayout.canvasW : 1;
+  const currentTitleValue = photo?.exifOverride.title ?? '';
+
+  const startInlineTitleEdit = () => {
+    if (!photo) return;
+    titleBackupRef.current = currentTitleValue;
+    setEditingTitle(true);
+  };
+
+  const commitInlineTitle = () => {
+    setEditingTitle(false);
+  };
+
+  const cancelInlineTitle = () => {
+    onTitleChange(titleBackupRef.current);
+    setEditingTitle(false);
+  };
+
   return (
     <main className={`stage-container backdrop-${backdrop}`}>
       <div className="stage-viewport" ref={viewportRef}>
@@ -203,6 +251,53 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
               onWheel={handleWheel}
               title={canPan ? '拖动微调构图位置' : '无裁切完整适配'}
             />
+            {titleZone && !editingTitle && (
+              <button
+                type="button"
+                className={`inline-title-hitbox ${titleZone.isDarkBg ? 'on-dark' : 'on-light'}`}
+                style={{
+                  left: `${(titleZone.x / previewLayout.canvasW) * 100}%`,
+                  top: `${(titleZone.y / previewLayout.canvasH) * 100}%`,
+                  width: `${(titleZone.w / previewLayout.canvasW) * 100}%`,
+                  height: `${(titleZone.h / previewLayout.canvasH) * 100}%`,
+                }}
+                onClick={startInlineTitleEdit}
+                title="点击直接修改标题"
+                aria-label="点击直接修改标题"
+              />
+            )}
+            {titleZone && editingTitle && (
+              <input
+                ref={titleInputRef}
+                type="text"
+                className={`inline-title-input ${titleZone.isDarkBg ? 'on-dark' : 'on-light'}`}
+                style={{
+                  left: `${(titleZone.x / previewLayout.canvasW) * 100}%`,
+                  top: `${(titleZone.y / previewLayout.canvasH) * 100}%`,
+                  width: `${(titleZone.w / previewLayout.canvasW) * 100}%`,
+                  height: `${(titleZone.h / previewLayout.canvasH) * 100}%`,
+                  fontSize: `${Math.max(12, titleZone.fontSize * cssScale)}px`,
+                  fontFamily: titleZone.fontFamily,
+                  color: titleZone.color,
+                  letterSpacing: `${titleZone.letterSpacingEm}em`,
+                  backgroundColor: settings.bgColor || '#FFFFFF',
+                }}
+                placeholder="输入标题…"
+                value={currentTitleValue}
+                onChange={(e) => onTitleChange(e.target.value)}
+                onBlur={commitInlineTitle}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    commitInlineTitle();
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    cancelInlineTitle();
+                  }
+                }}
+              />
+            )}
             {filterActive && (
               <button
                 type="button"

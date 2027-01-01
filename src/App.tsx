@@ -444,6 +444,7 @@ export const App: React.FC = () => {
           settings={effectiveSettings}
           backdrop={backdrop}
           onCropChange={handleCropChange}
+          onTitleChange={(title) => handlePatchExif({ title })}
           onImportClick={() => fileInputRef.current?.click()}
           onLoadDemo={() => void handleLoadDemo()}
         />

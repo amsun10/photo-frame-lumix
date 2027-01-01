@@ -235,6 +235,21 @@ export interface RenderOptions {
   showGuides: boolean;
   /** Skip photo filter/grain/vignette (used for press-and-hold Compare Original) */
   bypassFilter?: boolean;
+  /** Skip drawing the title text while the inline canvas editor input is active */
+  hideTitleForInlineEdit?: boolean;
+}
+
+export interface TitleOverlayInfo {
+  /** Top-left X, Y, Width, Height in canvas pixel coordinates */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  fontSize: number;
+  fontFamily: string;
+  color: string;
+  isDarkBg: boolean;
+  letterSpacingEm: number;
 }
 
 export function renderFramedPhoto(
@@ -243,7 +258,7 @@ export function renderFramedPhoto(
   settings: FrameSettings,
   layout: ComputedFrameLayout,
   options: RenderOptions
-): void {
+): TitleOverlayInfo | null {
   const { canvasW, canvasH, photoRect, barRect, srcRect, safeInsetPx } = layout;
   const ink = resolveInkPalette(settings.bgColor, settings.textTone);
   const fontFamily = FONT_STACKS[settings.fontStyle];
@@ -337,6 +352,7 @@ export function renderFramedPhoto(
   }
 
   // 5. Render caption bar per template
+  let titleOverlay: TitleOverlayInfo | null = null;
   if (settings.template !== 'matte') {
     const caption = resolveCaption(photo, settings);
     const customLogoImg =
@@ -356,9 +372,31 @@ export function renderFramedPhoto(
       if (settings.template === 'classic') {
         drawClassicBar(ctx, caption, customLogoImg, settings, ink, fontFamily, barRect, shortSide, false, printSafeBottom);
       } else if (settings.template === 'gallery') {
-        drawGalleryBar(ctx, caption, customLogoImg, settings, ink, fontFamily, barRect, shortSide, printSafeBottom);
+        titleOverlay = drawGalleryBar(
+          ctx,
+          caption,
+          customLogoImg,
+          settings,
+          ink,
+          fontFamily,
+          barRect,
+          shortSide,
+          printSafeBottom,
+          Boolean(options.hideTitleForInlineEdit)
+        );
       } else if (settings.template === 'polaroid') {
-        drawPolaroidBar(ctx, caption, customLogoImg, settings, ink, fontFamily, barRect, shortSide, printSafeBottom);
+        titleOverlay = drawPolaroidBar(
+          ctx,
+          caption,
+          customLogoImg,
+          settings,
+          ink,
+          fontFamily,
+          barRect,
+          shortSide,
+          printSafeBottom,
+          Boolean(options.hideTitleForInlineEdit)
+        );
       }
     }
   }
@@ -367,6 +405,8 @@ export function renderFramedPhoto(
   if (options.showGuides && layout.hasPaperSpec && safeInsetPx > 1) {
     drawSafeMarginGuide(ctx, canvasW, canvasH, safeInsetPx, settings.safeMarginMm, ink.isDarkBg);
   }
+
+  return titleOverlay;
 }
 
 function drawSafeMarginGuide(
@@ -855,8 +895,9 @@ function drawGalleryBar(
   fontFamily: string,
   barRect: { x: number; y: number; w: number; h: number },
   shortSide: number,
-  bottomSafePx = 0
-): void {
+  bottomSafePx = 0,
+  hideTitle = false
+): TitleOverlayInfo | null {
   const { x, y, w, h } = barRect;
   const cx = x + w / 2;
   const tScale = Math.max(0.7, Math.min(1.4, settings.textScale));
@@ -911,7 +952,7 @@ function drawGalleryBar(
   const topY = blockTop + topRowH / 2;
   const botY = blockTop + topRowH + rowGap + botRowH / 2;
 
-  if (showTopRow) {
+  if (showTopRow && !(hideTitle && !hasLogo)) {
     if (hasLogo && topText) {
       ctx.font = `600 ${Math.round(mFs)}px ${fontFamily}`;
       const tw = ctx.measureText(topText).width;
@@ -926,33 +967,35 @@ function drawGalleryBar(
       const gap = mFs * 0.85;
       const startX = cx - (lw + gap + tw) / 2;
 
-      if (caption.brand === 'custom' && customLogoImg) {
-        ctx.drawImage(customLogoImg, startX, topY - lH / 2, lw, lH);
-      } else if (caption.brand === 'custom' && caption.customBrandLabel) {
+      if (!hideTitle) {
+        if (caption.brand === 'custom' && customLogoImg) {
+          ctx.drawImage(customLogoImg, startX, topY - lH / 2, lw, lH);
+        } else if (caption.brand === 'custom' && caption.customBrandLabel) {
+          ctx.fillStyle = ink.primary;
+          drawInkCenteredText(ctx, caption.customBrandLabel, startX, topY, 0, 'left');
+        } else if (caption.brand !== 'none' && caption.brand !== 'custom') {
+          drawBrandMark(ctx, {
+            brand: caption.brand,
+            primaryColor: ink.primary,
+            accentColor: settings.accentColor,
+            showAccent: settings.showAccent,
+            height: lH,
+            x: startX,
+            centerY: topY,
+            align: 'left',
+          });
+        }
+
+        // Subtle vertical separator dot
+        ctx.fillStyle = ink.muted;
+        ctx.beginPath();
+        ctx.arc(startX + lw + gap / 2, topY, Math.max(1.2, mFs * 0.08), 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.font = `600 ${Math.round(mFs)}px ${fontFamily}`;
         ctx.fillStyle = ink.primary;
-        drawInkCenteredText(ctx, caption.customBrandLabel, startX, topY, 0, 'left');
-      } else if (caption.brand !== 'none' && caption.brand !== 'custom') {
-        drawBrandMark(ctx, {
-          brand: caption.brand,
-          primaryColor: ink.primary,
-          accentColor: settings.accentColor,
-          showAccent: settings.showAccent,
-          height: lH,
-          x: startX,
-          centerY: topY,
-          align: 'left',
-        });
+        drawInkCenteredText(ctx, topText, startX + lw + gap, topY, 0, 'left');
       }
-
-      // Subtle vertical separator dot
-      ctx.fillStyle = ink.muted;
-      ctx.beginPath();
-      ctx.arc(startX + lw + gap / 2, topY, Math.max(1.2, mFs * 0.08), 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.font = `600 ${Math.round(mFs)}px ${fontFamily}`;
-      ctx.fillStyle = ink.primary;
-      drawInkCenteredText(ctx, topText, startX + lw + gap, topY, 0, 'left');
     } else if (hasLogo) {
       if (caption.brand === 'custom' && customLogoImg) {
         const lw = (customLogoImg.naturalWidth / Math.max(1, customLogoImg.naturalHeight)) * lH;
@@ -987,6 +1030,20 @@ function drawGalleryBar(
   }
 
   ctx.restore();
+  if (!settings.showTitle) return null;
+  const hitW = Math.min(w * 0.86, Math.max(mFs * 10, topTextW + (hasLogo ? lH * 5 : mFs * 4)));
+  const hitH = Math.max(mFs * 1.9, topRowH * 1.6);
+  return {
+    x: cx - hitW / 2,
+    y: topY - hitH / 2,
+    w: hitW,
+    h: hitH,
+    fontSize: mFs,
+    fontFamily,
+    color: ink.primary,
+    isDarkBg: ink.isDarkBg,
+    letterSpacingEm: 0.04,
+  };
 }
 
 function drawPolaroidBar(
@@ -998,8 +1055,9 @@ function drawPolaroidBar(
   fontFamily: string,
   barRect: { x: number; y: number; w: number; h: number },
   shortSide: number,
-  bottomSafePx = 0
-): void {
+  bottomSafePx = 0,
+  hideTitle = false
+): TitleOverlayInfo | null {
   const { x, y, w, h } = barRect;
   const cx = x + w / 2;
   const tScale = Math.max(0.7, Math.min(1.4, settings.textScale));
@@ -1059,10 +1117,13 @@ function drawPolaroidBar(
 
   let cursorY = blockTop;
 
+  const titleCenterY = cursorY + (hasTitle ? titleH / 2 : tFs / 2);
   if (hasTitle) {
-    ctx.font = `500 ${Math.round(tFs)}px ${fontFamily}`;
-    ctx.fillStyle = ink.primary;
-    drawInkCenteredText(ctx, displayTitle, cx, cursorY + titleH / 2, tFs * titleTrackRatio, 'center');
+    if (!hideTitle) {
+      ctx.font = `500 ${Math.round(tFs)}px ${fontFamily}`;
+      ctx.fillStyle = ink.primary;
+      drawInkCenteredText(ctx, displayTitle, cx, titleCenterY, tFs * titleTrackRatio, 'center');
+    }
     cursorY += titleH + gapTitleSub;
   }
 
@@ -1100,6 +1161,20 @@ function drawPolaroidBar(
   }
 
   ctx.restore();
+  if (!settings.showTitle) return null;
+  const measuredHitW = Math.min(w * 0.90, Math.max(tFs * 8, tw * scale + tFs * 3.5));
+  const hitH = Math.max(tFs * 1.9, (titleH || tFs) * 1.65);
+  return {
+    x: cx - measuredHitW / 2,
+    y: titleCenterY - hitH / 2,
+    w: measuredHitW,
+    h: hitH,
+    fontSize: tFs,
+    fontFamily,
+    color: ink.primary,
+    isDarkBg: ink.isDarkBg,
+    letterSpacingEm: titleTrackRatio,
+  };
 }
 
 function roundRect(

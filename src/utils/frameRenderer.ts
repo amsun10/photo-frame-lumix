@@ -1,0 +1,866 @@
+import { FONT_STACKS } from '../constants/papers';
+import type { ComputedFrameLayout, FrameSettings, PhotoItem } from '../types';
+import { drawBrandMark, type ConcreteBrand } from './brandMarks';
+import { resolveInkPalette } from './color';
+import { formatAperture, formatFocalLength, formatIso, formatShutter } from './exifParser';
+
+const logoImageCache = new Map<string, HTMLImageElement>();
+
+export function preloadCustomLogo(dataUrl: string | null): Promise<HTMLImageElement | null> {
+  if (!dataUrl) return Promise.resolve(null);
+  const cached = logoImageCache.get(dataUrl);
+  if (cached && cached.complete) return Promise.resolve(cached);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      logoImageCache.set(dataUrl, img);
+      resolve(img);
+    };
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+
+function getCachedCustomLogo(dataUrl: string | null): HTMLImageElement | null {
+  if (!dataUrl) return null;
+  const img = logoImageCache.get(dataUrl);
+  return img && img.complete && img.naturalWidth > 0 ? img : null;
+}
+
+export function resolveEffectiveSettings(
+  globalSettings: FrameSettings,
+  photo: PhotoItem
+): FrameSettings {
+  return {
+    ...globalSettings,
+    ...photo.override,
+  };
+}
+
+export interface ResolvedCaption {
+  brand: ConcreteBrand | 'custom' | 'none';
+  customBrandLabel: string;
+  model: string;
+  lens: string;
+  paramsList: string[];
+  paramsInline: string;
+  date: string;
+  title: string;
+}
+
+export function resolveCaption(photo: PhotoItem, settings: FrameSettings): ResolvedCaption {
+  const ov = photo.exifOverride;
+  const exif = photo.exif;
+
+  let brand: ConcreteBrand | 'custom' | 'none' = 'none';
+  if (settings.logoMode === 'none') {
+    brand = 'none';
+  } else if (settings.logoMode === 'custom') {
+    brand = 'custom';
+  } else if (settings.logoMode === 'auto') {
+    brand = exif.detectedBrand ?? 'none';
+  } else {
+    brand = settings.logoMode;
+  }
+
+  const model = settings.showModel ? (ov.model ?? exif.model).trim() : '';
+  const lens = settings.showLens ? (ov.lens ?? exif.lens).trim() : '';
+
+  const focal = settings.showFocalLength
+    ? (ov.focalText ?? formatFocalLength(exif.focalLengthMm, exif.focalLength35mm, settings.useEquivFocal)).trim()
+    : '';
+  const aperture = settings.showAperture ? (ov.apertureText ?? formatAperture(exif.fNumber)).trim() : '';
+  const shutter = settings.showShutter ? (ov.shutterText ?? formatShutter(exif.exposureTime)).trim() : '';
+  const iso = settings.showIso ? (ov.isoText ?? formatIso(exif.iso)).trim() : '';
+
+  const paramsList = [focal, aperture, shutter, iso].filter(Boolean);
+  const paramsInline = paramsList.join('  ');
+
+  const date = settings.showDate ? (ov.dateText ?? exif.dateTaken).trim() : '';
+  const title = settings.showTitle ? (ov.title ?? settings.defaultTitle ?? '').trim() : '';
+
+  return {
+    brand,
+    customBrandLabel: settings.customBrandLabel.trim(),
+    model,
+    lens,
+    paramsList,
+    paramsInline,
+    date,
+    title,
+  };
+}
+
+export interface RenderOptions {
+  showGuides: boolean;
+}
+
+export function renderFramedPhoto(
+  ctx: CanvasRenderingContext2D,
+  photo: PhotoItem,
+  settings: FrameSettings,
+  layout: ComputedFrameLayout,
+  options: RenderOptions
+): void {
+  const { canvasW, canvasH, photoRect, barRect, srcRect, safeInsetPx } = layout;
+  const ink = resolveInkPalette(settings.bgColor, settings.textTone);
+  const fontFamily = FONT_STACKS[settings.fontStyle];
+  const shortSide = Math.min(canvasW, canvasH);
+
+  // 1. Background paper fill
+  ctx.save();
+  ctx.fillStyle = settings.bgColor || '#FFFFFF';
+  ctx.fillRect(0, 0, canvasW, canvasH);
+  ctx.restore();
+
+  // 2. Optional subtle shadow beneath photo (OFF by default for clean printing)
+  if (settings.showShadow) {
+    ctx.save();
+    ctx.shadowColor = ink.isDarkBg ? 'rgba(0, 0, 0, 0.58)' : 'rgba(15, 18, 24, 0.22)';
+    ctx.shadowBlur = Math.max(8, shortSide * 0.022);
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = Math.max(2, shortSide * 0.006);
+    ctx.fillStyle = settings.bgColor || '#FFFFFF';
+    ctx.fillRect(photoRect.x, photoRect.y, photoRect.w, photoRect.h);
+    ctx.restore();
+  }
+
+  // 3. Draw photo clipped cleanly inside photoRect with high-quality resampling
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(
+    photo.image,
+    srcRect.x,
+    srcRect.y,
+    srcRect.w,
+    srcRect.h,
+    photoRect.x,
+    photoRect.y,
+    photoRect.w,
+    photoRect.h
+  );
+  ctx.restore();
+
+  // 4. Optional crisp inner hairline around photo
+  if (settings.showHairline) {
+    ctx.save();
+    const lw = Math.max(1, shortSide * 0.0012);
+    ctx.strokeStyle = ink.hairline;
+    ctx.lineWidth = lw;
+    ctx.strokeRect(
+      photoRect.x + lw / 2,
+      photoRect.y + lw / 2,
+      photoRect.w - lw,
+      photoRect.h - lw
+    );
+    ctx.restore();
+  }
+
+  // 5. Render caption bar per template
+  if (settings.template !== 'matte') {
+    const caption = resolveCaption(photo, settings);
+    const customLogoImg =
+      caption.brand === 'custom' ? getCachedCustomLogo(settings.customLogoDataUrl) : null;
+
+    if (settings.template === 'maximize') {
+      const placement = layout.maximizePlacement ?? 'overlay';
+      if (placement === 'overlay') {
+        drawOverlayCaptionBar(ctx, caption, customLogoImg, settings, fontFamily, photoRect, shortSide);
+      } else if (placement === 'side' && barRect.w > 8) {
+        drawVerticalSideBar(ctx, caption, customLogoImg, settings, ink, fontFamily, barRect, shortSide);
+      } else if (barRect.h > 8) {
+        drawClassicBar(ctx, caption, customLogoImg, settings, ink, fontFamily, barRect, shortSide, true);
+      }
+    } else if (barRect.h > 8) {
+      if (settings.template === 'classic') {
+        drawClassicBar(ctx, caption, customLogoImg, settings, ink, fontFamily, barRect, shortSide);
+      } else if (settings.template === 'gallery') {
+        drawGalleryBar(ctx, caption, customLogoImg, settings, ink, fontFamily, barRect, shortSide);
+      } else if (settings.template === 'polaroid') {
+        drawPolaroidBar(ctx, caption, customLogoImg, settings, ink, fontFamily, barRect, shortSide);
+      }
+    }
+  }
+
+  // 6. Preview-only print cut/safe margin guide overlay
+  if (options.showGuides && layout.hasPaperSpec && safeInsetPx > 1) {
+    drawSafeMarginGuide(ctx, canvasW, canvasH, safeInsetPx, settings.safeMarginMm, ink.isDarkBg);
+  }
+}
+
+function drawSafeMarginGuide(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  inset: number,
+  mm: number,
+  isDarkBg: boolean
+): void {
+  ctx.save();
+
+  // Soft tint across the outer bleed / guillotine-risk zone
+  ctx.fillStyle = isDarkBg ? 'rgba(245, 158, 11, 0.14)' : 'rgba(220, 68, 55, 0.10)';
+  ctx.fillRect(0, 0, w, inset); // top
+  ctx.fillRect(0, h - inset, w, inset); // bottom
+  ctx.fillRect(0, inset, inset, h - inset * 2); // left
+  ctx.fillRect(w - inset, inset, inset, h - inset * 2); // right
+
+  // Crisp dashed inner safe rectangle
+  ctx.strokeStyle = isDarkBg ? 'rgba(251, 191, 36, 0.85)' : 'rgba(220, 68, 55, 0.78)';
+  const lw = Math.max(1.2, Math.min(w, h) * 0.0018);
+  ctx.lineWidth = lw;
+  ctx.setLineDash([lw * 4.5, lw * 3.5]);
+  ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
+
+  // Micro badge centered cleanly inside top bleed margin band (keeps photo corners unobstructed)
+  const fontSize = Math.max(10, Math.round(Math.min(inset * 0.54, Math.min(w, h) * 0.0145)));
+  ctx.setLineDash([]);
+  ctx.font = `600 ${fontSize}px ${FONT_STACKS.sans}`;
+  const label = `冲印安全线 ${mm.toFixed(1)}mm`;
+  const tw = ctx.measureText(label).width;
+  const padX = fontSize * 0.55;
+  const bh = Math.min(inset - 2, fontSize * 1.45);
+  const bx = (w - (tw + padX * 2)) / 2;
+  const by = Math.max(1, (inset - bh) / 2);
+  ctx.fillStyle = isDarkBg ? 'rgba(24, 24, 28, 0.86)' : 'rgba(255, 255, 255, 0.90)';
+  roundRect(ctx, bx, by, tw + padX * 2, bh, bh * 0.35);
+  ctx.fill();
+  ctx.fillStyle = isDarkBg ? '#fbbf24' : '#c9342b';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  ctx.fillText(label, w / 2, by + bh / 2);
+
+  ctx.restore();
+}
+
+function sampleRegionLuminance(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+): number {
+  try {
+    const sx = Math.max(0, Math.floor(x));
+    const sy = Math.max(0, Math.floor(y));
+    const sw = Math.max(1, Math.min(ctx.canvas.width - sx, Math.floor(w)));
+    const sh = Math.max(1, Math.min(ctx.canvas.height - sy, Math.floor(h)));
+    const data = ctx.getImageData(sx, sy, sw, sh).data;
+    const step = Math.max(1, Math.floor(data.length / 4 / 320)) * 4;
+    let sum = 0;
+    let count = 0;
+    for (let i = 0; i < data.length; i += step) {
+      sum += 0.2126 * (data[i] / 255) + 0.7152 * (data[i + 1] / 255) + 0.0722 * (data[i + 2] / 255);
+      count++;
+    }
+    return count > 0 ? sum / count : 0.2;
+  } catch {
+    return 0.2;
+  }
+}
+
+function drawOverlayCaptionBar(
+  ctx: CanvasRenderingContext2D,
+  caption: ResolvedCaption,
+  customLogoImg: HTMLImageElement | null,
+  settings: FrameSettings,
+  fontFamily: string,
+  photoRect: { x: number; y: number; w: number; h: number },
+  shortSide: number
+): void {
+  const { x, y, w, h } = photoRect;
+  const barScale = Math.max(0.7, Math.min(1.5, settings.barHeightScale));
+  const bandH = Math.max(22, Math.min(h * 0.14, shortSide * 0.072 * barScale));
+  const bandY = y + h - bandH;
+
+  const hasContent =
+    caption.brand !== 'none' ||
+    Boolean(caption.model || caption.lens || caption.paramsInline || caption.date || caption.title);
+  if (!hasContent) return;
+
+  const sampleLum = sampleRegionLuminance(ctx, x, bandY, w, bandH);
+  const style = settings.overlayStyle || 'gradient';
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+
+  let ink: ReturnType<typeof resolveInkPalette>;
+
+  if (style === 'gradient') {
+    const gradH = bandH * 2.1;
+    const grad = ctx.createLinearGradient(0, y + h - gradH, 0, y + h);
+    grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.26)');
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0.62)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, y + h - gradH, w, gradH);
+    ink = {
+      isDarkBg: true,
+      primary: 'rgba(255, 255, 255, 0.95)',
+      secondary: 'rgba(240, 242, 246, 0.80)',
+      muted: 'rgba(225, 228, 234, 0.68)',
+      divider: 'rgba(255, 255, 255, 0.34)',
+      hairline: 'rgba(255, 255, 255, 0.2)',
+    };
+  } else if (style === 'frosted') {
+    const useDarkBar = sampleLum < 0.56;
+    ctx.fillStyle = useDarkBar ? 'rgba(14, 15, 19, 0.58)' : 'rgba(252, 251, 248, 0.74)';
+    ctx.fillRect(x, bandY, w, bandH);
+    ctx.strokeStyle = useDarkBar ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.08)';
+    ctx.lineWidth = Math.max(1, shortSide * 0.001);
+    ctx.beginPath();
+    ctx.moveTo(x, bandY);
+    ctx.lineTo(x + w, bandY);
+    ctx.stroke();
+    ink = useDarkBar
+      ? {
+          isDarkBg: true,
+          primary: 'rgba(255, 255, 255, 0.96)',
+          secondary: 'rgba(235, 238, 244, 0.80)',
+          muted: 'rgba(210, 214, 222, 0.68)',
+          divider: 'rgba(255, 255, 255, 0.32)',
+          hairline: 'rgba(255, 255, 255, 0.2)',
+        }
+      : {
+          isDarkBg: false,
+          primary: 'rgba(20, 22, 27, 0.94)',
+          secondary: 'rgba(46, 50, 58, 0.78)',
+          muted: 'rgba(78, 82, 92, 0.68)',
+          divider: 'rgba(20, 22, 27, 0.24)',
+          hairline: 'rgba(20, 22, 27, 0.14)',
+        };
+  } else {
+    // 'transparent': pure text with automatic contrast ink + subtle legibility shadow
+    const useLightText = sampleLum < 0.55;
+    ink = useLightText
+      ? {
+          isDarkBg: true,
+          primary: 'rgba(255, 255, 255, 0.95)',
+          secondary: 'rgba(242, 244, 248, 0.82)',
+          muted: 'rgba(225, 228, 234, 0.72)',
+          divider: 'rgba(255, 255, 255, 0.38)',
+          hairline: 'rgba(255, 255, 255, 0.2)',
+        }
+      : {
+          isDarkBg: false,
+          primary: 'rgba(20, 22, 27, 0.92)',
+          secondary: 'rgba(40, 44, 52, 0.76)',
+          muted: 'rgba(65, 70, 78, 0.66)',
+          divider: 'rgba(20, 22, 27, 0.28)',
+          hairline: 'rgba(20, 22, 27, 0.14)',
+        };
+    ctx.shadowColor = useLightText ? 'rgba(0, 0, 0, 0.45)' : 'rgba(255, 255, 255, 0.55)';
+    ctx.shadowBlur = Math.max(2, shortSide * 0.005);
+  }
+
+  const insetX = Math.max(12, w * 0.028);
+  const innerRect = {
+    x: x + insetX,
+    y: bandY,
+    w: Math.max(40, w - insetX * 2),
+    h: bandH,
+  };
+  drawClassicBar(ctx, caption, customLogoImg, settings, ink, fontFamily, innerRect, shortSide, true);
+  ctx.restore();
+}
+
+function drawVerticalSideBar(
+  ctx: CanvasRenderingContext2D,
+  caption: ResolvedCaption,
+  customLogoImg: HTMLImageElement | null,
+  settings: FrameSettings,
+  ink: ReturnType<typeof resolveInkPalette>,
+  fontFamily: string,
+  barRect: { x: number; y: number; w: number; h: number },
+  shortSide: number
+): void {
+  // Right vertical film-strip: rotate 90° CW so text reads top-to-bottom naturally
+  const gapFromPhoto = Math.max(4, barRect.w * 0.10);
+  const stripX = barRect.x + gapFromPhoto;
+  const stripW = Math.max(12, barRect.w - gapFromPhoto);
+  const stripCx = stripX + stripW / 2;
+  const stripCy = barRect.y + barRect.h / 2;
+
+  ctx.save();
+  ctx.translate(stripCx, stripCy);
+  ctx.rotate(Math.PI / 2);
+
+  // Inside rotated frame: virtual width is barRect.h, virtual height is stripW
+  const compact = stripW < shortSide * 0.095;
+  const virtualRect = {
+    x: -barRect.h / 2,
+    y: -stripW / 2,
+    w: barRect.h,
+    h: stripW,
+  };
+  drawClassicBar(ctx, caption, customLogoImg, settings, ink, fontFamily, virtualRect, shortSide, compact);
+  ctx.restore();
+}
+
+function drawClassicBar(
+  ctx: CanvasRenderingContext2D,
+  caption: ResolvedCaption,
+  customLogoImg: HTMLImageElement | null,
+  settings: FrameSettings,
+  ink: ReturnType<typeof resolveInkPalette>,
+  fontFamily: string,
+  barRect: { x: number; y: number; w: number; h: number },
+  shortSide: number,
+  forceSingleLine = false
+): void {
+  const { x, y, w, h } = barRect;
+  const centerY = y + h * (forceSingleLine ? 0.50 : 0.52);
+  const tScale = Math.max(0.7, Math.min(1.4, settings.textScale));
+  const lScale = Math.max(0.7, Math.min(1.4, settings.logoScale));
+  const compact = forceSingleLine || h < shortSide * 0.072;
+
+  const primaryFsBase = (compact ? Math.min(h * 0.40, shortSide * 0.0225) : Math.min(h * 0.255, shortSide * 0.0255)) * tScale;
+  const secondaryFsBase = primaryFsBase * 0.80;
+  const logoHBase = (compact ? Math.min(h * 0.40, shortSide * 0.0225) : Math.min(h * 0.30, shortSide * 0.029)) * lScale;
+
+  const leftSingleText = [caption.model, caption.lens].filter(Boolean).join('  ·  ');
+  const rightSingleText = [caption.paramsInline, caption.date].filter(Boolean).join('   ');
+
+  const hasLogo =
+    (caption.brand !== 'none' && caption.brand !== 'custom') ||
+    (caption.brand === 'custom' && (Boolean(customLogoImg) || Boolean(caption.customBrandLabel)));
+  const hasLeftText = compact ? Boolean(leftSingleText) : Boolean(caption.model || caption.lens);
+  const hasRight = compact ? Boolean(rightSingleText) : Boolean(caption.paramsInline || caption.date);
+
+  const measureSide = (scaleFactor: number) => {
+    const pFs = primaryFsBase * scaleFactor;
+    const sFs = secondaryFsBase * scaleFactor;
+    const lH = logoHBase * scaleFactor;
+    const gap = Math.max(6, pFs * 0.80);
+
+    let logoW = 0;
+    if (caption.brand === 'custom' && customLogoImg) {
+      logoW = (customLogoImg.naturalWidth / Math.max(1, customLogoImg.naturalHeight)) * lH * 1.15;
+    } else if (caption.brand === 'custom' && caption.customBrandLabel) {
+      ctx.font = `700 ${Math.round(pFs * 1.05)}px ${fontFamily}`;
+      logoW = ctx.measureText(caption.customBrandLabel).width;
+    } else if (caption.brand !== 'none' && caption.brand !== 'custom') {
+      logoW = estimateBrandWidth(caption.brand, lH);
+    }
+
+    let leftTextW = 0;
+    let rightTotalW = 0;
+    if (compact) {
+      ctx.font = `500 ${Math.round(pFs)}px ${fontFamily}`;
+      leftTextW = leftSingleText ? ctx.measureText(leftSingleText).width : 0;
+      ctx.font = `500 ${Math.round(pFs)}px ${fontFamily}`;
+      rightTotalW = rightSingleText ? ctx.measureText(rightSingleText).width : 0;
+    } else {
+      ctx.font = `600 ${Math.round(pFs)}px ${fontFamily}`;
+      const modelW = caption.model ? ctx.measureText(caption.model).width : 0;
+      const paramsW = caption.paramsInline ? ctx.measureText(caption.paramsInline).width : 0;
+      ctx.font = `400 ${Math.round(sFs)}px ${fontFamily}`;
+      const lensW = caption.lens ? ctx.measureText(caption.lens).width : 0;
+      const dateW = caption.date ? ctx.measureText(caption.date).width : 0;
+      leftTextW = Math.max(modelW, lensW);
+      rightTotalW = Math.max(paramsW, dateW);
+    }
+
+    const dividerBlock =
+      hasLogo && hasLeftText && settings.showDivider ? gap * 1.85 : hasLogo && hasLeftText ? gap : 0;
+    const leftTotalW = logoW + dividerBlock + leftTextW;
+    return { pFs, sFs, lH, gap, logoW, dividerBlock, leftTotalW, rightTotalW };
+  };
+
+  let m = measureSide(1);
+  const minBetween = hasRight && (hasLogo || hasLeftText) ? w * 0.04 : 0;
+  const needed = m.leftTotalW + m.rightTotalW + minBetween;
+  if (needed > w && needed > 0) {
+    const shrink = Math.max(0.50, w / needed);
+    m = measureSide(shrink);
+  }
+
+  ctx.save();
+  ctx.textBaseline = 'middle';
+
+  let cursorX = x;
+
+  // Draw Left: Logo
+  if (hasLogo) {
+    if (caption.brand === 'custom' && customLogoImg) {
+      const imgH = m.lH * 1.15;
+      const imgW = (customLogoImg.naturalWidth / Math.max(1, customLogoImg.naturalHeight)) * imgH;
+      ctx.drawImage(customLogoImg, cursorX, centerY - imgH / 2, imgW, imgH);
+      cursorX += imgW;
+    } else if (caption.brand === 'custom' && caption.customBrandLabel) {
+      ctx.font = `700 ${Math.round(m.pFs * 1.05)}px ${fontFamily}`;
+      ctx.fillStyle = ink.primary;
+      ctx.textAlign = 'left';
+      ctx.fillText(caption.customBrandLabel, cursorX, centerY);
+      cursorX += ctx.measureText(caption.customBrandLabel).width;
+    } else if (caption.brand !== 'none' && caption.brand !== 'custom') {
+      const drawn = drawBrandMark(ctx, {
+        brand: caption.brand,
+        primaryColor: ink.primary,
+        accentColor: settings.accentColor,
+        showAccent: settings.showAccent,
+        height: m.lH,
+        x: cursorX,
+        centerY,
+        align: 'left',
+      });
+      cursorX += drawn;
+    }
+
+    if (hasLeftText) {
+      if (settings.showDivider) {
+        const divX = cursorX + m.gap * 0.92;
+        const divH = compact ? m.pFs * 0.95 : Math.max(m.pFs * 1.4, m.lH * 1.25);
+        ctx.strokeStyle = ink.divider;
+        ctx.lineWidth = Math.max(1, shortSide * 0.0014);
+        ctx.beginPath();
+        ctx.moveTo(divX, centerY - divH / 2);
+        ctx.lineTo(divX, centerY + divH / 2);
+        ctx.stroke();
+        cursorX += m.gap * 1.85;
+      } else {
+        cursorX += m.gap;
+      }
+    }
+  }
+
+  // Draw Left: Model & Lens
+  if (hasLeftText) {
+    ctx.textAlign = 'left';
+    if (compact) {
+      if (caption.model) {
+        ctx.font = `600 ${Math.round(m.pFs)}px ${fontFamily}`;
+        ctx.fillStyle = ink.primary;
+        ctx.fillText(caption.model, cursorX, centerY);
+        cursorX += ctx.measureText(caption.model).width;
+        if (caption.lens) {
+          ctx.font = `400 ${Math.round(m.pFs * 0.88)}px ${fontFamily}`;
+          ctx.fillStyle = ink.secondary;
+          ctx.fillText(`  ·  ${caption.lens}`, cursorX, centerY);
+        }
+      } else if (caption.lens) {
+        ctx.font = `500 ${Math.round(m.pFs)}px ${fontFamily}`;
+        ctx.fillStyle = ink.secondary;
+        ctx.fillText(caption.lens, cursorX, centerY);
+      }
+    } else {
+      const hasTwoLines = Boolean(caption.model && caption.lens);
+      const lineGap = m.pFs * 0.62;
+      if (caption.model) {
+        ctx.font = `600 ${Math.round(m.pFs)}px ${fontFamily}`;
+        ctx.fillStyle = ink.primary;
+        ctx.fillText(caption.model, cursorX, hasTwoLines ? centerY - lineGap : centerY);
+      }
+      if (caption.lens) {
+        ctx.font = `400 ${Math.round(m.sFs)}px ${fontFamily}`;
+        ctx.fillStyle = ink.secondary;
+        ctx.fillText(caption.lens, cursorX, hasTwoLines ? centerY + lineGap : centerY);
+      }
+    }
+  }
+
+  // Draw Right: EXIF Params & Date
+  if (hasRight) {
+    const rightX = x + w;
+    ctx.textAlign = 'right';
+    if (compact) {
+      if (caption.date && caption.paramsInline) {
+        ctx.font = `400 ${Math.round(m.pFs * 0.86)}px ${fontFamily}`;
+        ctx.fillStyle = ink.muted;
+        const dateLabel = `   ${caption.date}`;
+        const dateW = ctx.measureText(dateLabel).width;
+        ctx.fillText(dateLabel, rightX, centerY);
+        ctx.font = `600 ${Math.round(m.pFs)}px ${fontFamily}`;
+        ctx.fillStyle = ink.primary;
+        ctx.fillText(caption.paramsInline, rightX - dateW, centerY);
+      } else {
+        ctx.font = caption.paramsInline ? `600 ${Math.round(m.pFs)}px ${fontFamily}` : `400 ${Math.round(m.pFs * 0.9)}px ${fontFamily}`;
+        ctx.fillStyle = caption.paramsInline ? ink.primary : ink.muted;
+        ctx.fillText(caption.paramsInline || caption.date, rightX, centerY);
+      }
+    } else {
+      const hasTwoLines = Boolean(caption.paramsInline && caption.date);
+      const lineGap = m.pFs * 0.62;
+      if (caption.paramsInline) {
+        ctx.font = `600 ${Math.round(m.pFs)}px ${fontFamily}`;
+        ctx.fillStyle = ink.primary;
+        ctx.fillText(caption.paramsInline, rightX, hasTwoLines ? centerY - lineGap : centerY);
+      }
+      if (caption.date) {
+        ctx.font = `400 ${Math.round(m.sFs)}px ${fontFamily}`;
+        ctx.fillStyle = ink.muted;
+        ctx.fillText(caption.date, rightX, hasTwoLines ? centerY + lineGap : centerY);
+      }
+    }
+  }
+
+  ctx.restore();
+}
+
+function drawGalleryBar(
+  ctx: CanvasRenderingContext2D,
+  caption: ResolvedCaption,
+  customLogoImg: HTMLImageElement | null,
+  settings: FrameSettings,
+  ink: ReturnType<typeof resolveInkPalette>,
+  fontFamily: string,
+  barRect: { x: number; y: number; w: number; h: number },
+  shortSide: number
+): void {
+  const { x, y, w, h } = barRect;
+  const cx = x + w / 2;
+  const centerY = y + h * 0.52;
+  const tScale = Math.max(0.7, Math.min(1.4, settings.textScale));
+  const lScale = Math.max(0.7, Math.min(1.4, settings.logoScale));
+
+  const mainFs = Math.min(h * 0.24, shortSide * 0.0235) * tScale;
+  const metaFs = mainFs * 0.78;
+  const logoH = Math.min(h * 0.23, shortSide * 0.022) * lScale;
+
+  const metaParts: string[] = [...caption.paramsList];
+  if (caption.date) metaParts.push(caption.date);
+  const metaLine = metaParts.join('  ·  ');
+
+  const topTitle = [caption.title, caption.model, caption.lens].filter(Boolean);
+  const hasLogo =
+    (caption.brand !== 'none' && caption.brand !== 'custom') ||
+    (caption.brand === 'custom' && (Boolean(customLogoImg) || Boolean(caption.customBrandLabel)));
+  const topText = caption.title
+    ? caption.model
+      ? `${caption.title}  —  ${caption.model}`
+      : caption.title
+    : caption.model || caption.lens;
+  const showTopRow = hasLogo || topTitle.length > 0;
+
+  ctx.save();
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+
+  let scale = 1;
+  ctx.font = `400 ${Math.round(metaFs)}px ${fontFamily}`;
+  const metaW = metaLine ? ctx.measureText(metaLine).width : 0;
+  ctx.font = `600 ${Math.round(mainFs)}px ${fontFamily}`;
+  const topTextW = topText ? ctx.measureText(topText).width : 0;
+  const maxW = Math.max(metaW, topTextW + (hasLogo ? logoH * 4 : 0));
+  if (maxW > w * 0.96 && maxW > 0) {
+    scale = Math.max(0.55, (w * 0.96) / maxW);
+  }
+
+  const mFs = mainFs * scale;
+  const sFs = metaFs * scale;
+  const lH = logoH * scale;
+  const bothRows = showTopRow && Boolean(metaLine);
+  const topY = bothRows ? centerY - mFs * 0.68 : centerY;
+  const botY = bothRows ? centerY + mFs * 0.72 : centerY;
+
+  if (showTopRow) {
+    if (hasLogo && topText) {
+      ctx.font = `600 ${Math.round(mFs)}px ${fontFamily}`;
+      const tw = ctx.measureText(topText).width;
+      const lw =
+        caption.brand === 'custom' && customLogoImg
+          ? (customLogoImg.naturalWidth / Math.max(1, customLogoImg.naturalHeight)) * lH
+          : caption.brand === 'custom' && caption.customBrandLabel
+            ? ctx.measureText(caption.customBrandLabel).width
+            : caption.brand !== 'none' && caption.brand !== 'custom'
+              ? estimateBrandWidth(caption.brand, lH)
+              : 0;
+      const gap = mFs * 0.85;
+      const startX = cx - (lw + gap + tw) / 2;
+
+      if (caption.brand === 'custom' && customLogoImg) {
+        ctx.drawImage(customLogoImg, startX, topY - lH / 2, lw, lH);
+      } else if (caption.brand === 'custom' && caption.customBrandLabel) {
+        ctx.textAlign = 'left';
+        ctx.fillStyle = ink.primary;
+        ctx.fillText(caption.customBrandLabel, startX, topY);
+      } else if (caption.brand !== 'none' && caption.brand !== 'custom') {
+        drawBrandMark(ctx, {
+          brand: caption.brand,
+          primaryColor: ink.primary,
+          accentColor: settings.accentColor,
+          showAccent: settings.showAccent,
+          height: lH,
+          x: startX,
+          centerY: topY,
+          align: 'left',
+        });
+      }
+
+      // Subtle vertical separator dot
+      ctx.fillStyle = ink.muted;
+      ctx.beginPath();
+      ctx.arc(startX + lw + gap / 2, topY, Math.max(1.2, mFs * 0.08), 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.textAlign = 'left';
+      ctx.font = `600 ${Math.round(mFs)}px ${fontFamily}`;
+      ctx.fillStyle = ink.primary;
+      ctx.fillText(topText, startX + lw + gap, topY);
+    } else if (hasLogo) {
+      if (caption.brand === 'custom' && customLogoImg) {
+        const lw = (customLogoImg.naturalWidth / Math.max(1, customLogoImg.naturalHeight)) * lH;
+        ctx.drawImage(customLogoImg, cx - lw / 2, topY - lH / 2, lw, lH);
+      } else if (caption.brand === 'custom' && caption.customBrandLabel) {
+        ctx.font = `700 ${Math.round(mFs)}px ${fontFamily}`;
+        ctx.fillStyle = ink.primary;
+        ctx.fillText(caption.customBrandLabel, cx, topY);
+      } else if (caption.brand !== 'none' && caption.brand !== 'custom') {
+        drawBrandMark(ctx, {
+          brand: caption.brand,
+          primaryColor: ink.primary,
+          accentColor: settings.accentColor,
+          showAccent: settings.showAccent,
+          height: lH,
+          x: cx,
+          centerY: topY,
+          align: 'center',
+        });
+      }
+    } else if (topText) {
+      ctx.textAlign = 'center';
+      ctx.font = `600 ${Math.round(mFs)}px ${fontFamily}`;
+      ctx.fillStyle = ink.primary;
+      ctx.fillText(topText, cx, topY);
+    }
+  }
+
+  if (metaLine) {
+    ctx.textAlign = 'center';
+    ctx.font = `400 ${Math.round(sFs)}px ${fontFamily}`;
+    ctx.fillStyle = ink.secondary;
+    ctx.fillText(metaLine, cx, botY);
+  }
+
+  ctx.restore();
+}
+
+function drawPolaroidBar(
+  ctx: CanvasRenderingContext2D,
+  caption: ResolvedCaption,
+  customLogoImg: HTMLImageElement | null,
+  settings: FrameSettings,
+  ink: ReturnType<typeof resolveInkPalette>,
+  fontFamily: string,
+  barRect: { x: number; y: number; w: number; h: number },
+  shortSide: number
+): void {
+  const { x, y, w, h } = barRect;
+  const cx = x + w / 2;
+  const centerY = y + h * 0.48;
+  const tScale = Math.max(0.7, Math.min(1.4, settings.textScale));
+  const lScale = Math.max(0.7, Math.min(1.4, settings.logoScale));
+
+  const titleFsBase = Math.min(h * 0.24, shortSide * 0.032) * tScale;
+  const subFsBase = Math.min(h * 0.145, shortSide * 0.019) * tScale;
+  const logoH = Math.min(h * 0.15, shortSide * 0.020) * lScale;
+
+  // Prefer user title; fallback to camera model when title enabled and empty
+  const displayTitle = caption.title || (settings.showModel ? caption.model : '');
+  const subParts: string[] = [];
+  if (caption.title && caption.model) subParts.push(caption.model);
+  if (caption.paramsInline) subParts.push(caption.paramsInline);
+  if (caption.date) subParts.push(caption.date);
+  const subText = subParts.join('  ·  ');
+
+  ctx.save();
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+
+  let scale = 1;
+  ctx.font = `500 ${Math.round(titleFsBase)}px ${fontFamily}`;
+  const tw = displayTitle ? ctx.measureText(displayTitle).width : 0;
+  ctx.font = `400 ${Math.round(subFsBase)}px ${fontFamily}`;
+  const sw = subText ? ctx.measureText(subText).width : 0;
+  const maxW = Math.max(tw, sw);
+  if (maxW > w * 0.94 && maxW > 0) {
+    scale = Math.max(0.55, (w * 0.94) / maxW);
+  }
+
+  const tFs = titleFsBase * scale;
+  const sFs = subFsBase * scale;
+
+  const hasSub = Boolean(subText);
+  const hasLogo =
+    (caption.brand !== 'none' && caption.brand !== 'custom') ||
+    (caption.brand === 'custom' && (Boolean(customLogoImg) || Boolean(caption.customBrandLabel)));
+
+  if (displayTitle) {
+    ctx.font = `500 ${Math.round(tFs)}px ${fontFamily}`;
+    ctx.fillStyle = ink.primary;
+    ctx.fillText(displayTitle, cx, hasSub ? centerY - tFs * 0.55 : centerY);
+  }
+
+  if (hasSub) {
+    ctx.font = `400 ${Math.round(sFs)}px ${fontFamily}`;
+    ctx.fillStyle = ink.muted;
+    ctx.fillText(subText, cx, displayTitle ? centerY + tFs * 0.58 : centerY);
+  }
+
+  // Subtle corner logo at bottom-right if enabled & there is vertical room
+  if (hasLogo && h > shortSide * 0.11) {
+    const logoY = y + h * 0.80;
+    if (caption.brand === 'custom' && customLogoImg) {
+      const lw = (customLogoImg.naturalWidth / Math.max(1, customLogoImg.naturalHeight)) * logoH;
+      ctx.globalAlpha = 0.72;
+      ctx.drawImage(customLogoImg, cx - lw / 2, logoY - logoH / 2, lw, logoH);
+    } else if (caption.brand === 'custom' && caption.customBrandLabel) {
+      ctx.globalAlpha = 0.65;
+      ctx.font = `600 ${Math.round(logoH * 0.82)}px ${fontFamily}`;
+      ctx.fillStyle = ink.muted;
+      ctx.fillText(caption.customBrandLabel, cx, logoY);
+    } else if (caption.brand !== 'none' && caption.brand !== 'custom') {
+      ctx.globalAlpha = 0.72;
+      drawBrandMark(ctx, {
+        brand: caption.brand,
+        primaryColor: ink.primary,
+        accentColor: settings.accentColor,
+        showAccent: settings.showAccent,
+        height: logoH * 0.85,
+        x: cx,
+        centerY: logoY,
+        align: 'center',
+      });
+    }
+  }
+
+  ctx.restore();
+}
+
+function estimateBrandWidth(brand: ConcreteBrand, height: number): number {
+  const ratioMap: Record<ConcreteBrand, number> = {
+    lumix: 4.15,
+    panasonic: 4.85,
+    leica: 1.15,
+    sony: 3.65,
+    canon: 3.15,
+    nikon: 3.15,
+    fujifilm: 4.9,
+    om: 5.5,
+    olympus: 5.0,
+    hasselblad: 6.4,
+    ricoh: 4.0,
+  };
+  return height * (ratioMap[brand] ?? 4.0);
+}
+
+function roundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+): void {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}

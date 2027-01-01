@@ -10,7 +10,7 @@ export type FitMode = 'contain' | 'cover';
 
 export type BackdropId = 'dark' | 'gray' | 'light';
 
-export type FontStyleId = 'sans' | 'serif' | 'mono';
+export type FontStyleId = 'sans' | 'condensed' | 'serif' | 'mono';
 
 export type BrandLogoId =
   | 'auto'

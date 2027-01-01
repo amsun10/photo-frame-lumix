@@ -2,7 +2,7 @@ import JSZip from 'jszip';
 import { getFileSuffix } from '../constants/papers';
 import type { ExportOptions, FrameSettings, PhotoItem } from '../types';
 import { injectDpiIntoBlob } from './dpiMetadata';
-import { preloadCustomLogo, renderFramedPhoto, resolveEffectiveSettings } from './frameRenderer';
+import { ensureFontsLoaded, preloadCustomLogo, renderFramedPhoto, resolveEffectiveSettings } from './frameRenderer';
 import { computeFrameLayout } from './layoutEngine';
 
 export function buildExportFileName(
@@ -33,7 +33,7 @@ export async function renderPhotoToBlob(
   options: ExportOptions
 ): Promise<{ blob: Blob; width: number; height: number; dpi: number }> {
   const settings = resolveEffectiveSettings(globalSettings, photo);
-  await preloadCustomLogo(settings.customLogoDataUrl);
+  await Promise.all([ensureFontsLoaded(), preloadCustomLogo(settings.customLogoDataUrl)]);
 
   const layout = computeFrameLayout(photo.naturalWidth, photo.naturalHeight, settings, photo.crop, {
     kind: 'export',

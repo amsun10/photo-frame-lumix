@@ -1,5 +1,5 @@
 import { FONT_STACKS } from '../constants/papers';
-import type { ComputedFrameLayout, FrameSettings, PhotoItem } from '../types';
+import type { ComputedFrameLayout, FontStyleId, FrameSettings, PhotoItem } from '../types';
 import { drawBrandMark, measureBrandMarkWidth, type ConcreteBrand } from './brandMarks';
 import { resolveInkPalette } from './color';
 import { formatAperture, formatFocalLength, formatIso, formatShutter } from './exifParser';
@@ -48,6 +48,144 @@ export interface ResolvedCaption {
   title: string;
 }
 
+export async function ensureFontsLoaded(): Promise<void> {
+  if (typeof document === 'undefined' || !('fonts' in document)) return;
+  try {
+    await Promise.allSettled([
+      document.fonts.load('600 24px "Inter"'),
+      document.fonts.load('800 24px "Inter"'),
+      document.fonts.load('600 24px "Barlow Condensed"'),
+      document.fonts.load('600 24px "Cormorant Garamond"'),
+      document.fonts.load('500 24px "IBM Plex Mono"'),
+    ]);
+    await document.fonts.ready;
+  } catch {
+    // Fallback cleanly if font API is restricted
+  }
+}
+
+interface TypoProfile {
+  primaryFont: string;
+  secondaryFont: string;
+  metaFont: string;
+  modelWeight: number;
+  paramsWeight: number;
+  sizeBoost: number;
+  modelTrack: number;
+  lensTrack: number;
+  paramsTrack: number;
+  dateTrack: number;
+}
+
+function getTypoProfile(style: FontStyleId): TypoProfile {
+  switch (style) {
+    case 'condensed':
+      return {
+        primaryFont: FONT_STACKS.condensed,
+        secondaryFont: FONT_STACKS.sans,
+        metaFont: FONT_STACKS.condensed,
+        modelWeight: 600,
+        paramsWeight: 600,
+        sizeBoost: 1.16,
+        modelTrack: 0.045,
+        lensTrack: 0.015,
+        paramsTrack: 0.035,
+        dateTrack: 0.08,
+      };
+    case 'serif':
+      return {
+        primaryFont: FONT_STACKS.serif,
+        secondaryFont: FONT_STACKS.sans,
+        metaFont: FONT_STACKS.sans,
+        modelWeight: 600,
+        paramsWeight: 500,
+        sizeBoost: 1.18,
+        modelTrack: 0.025,
+        lensTrack: 0.02,
+        paramsTrack: 0.02,
+        dateTrack: 0.09,
+      };
+    case 'mono':
+      return {
+        primaryFont: FONT_STACKS.mono,
+        secondaryFont: FONT_STACKS.mono,
+        metaFont: FONT_STACKS.mono,
+        modelWeight: 600,
+        paramsWeight: 500,
+        sizeBoost: 0.92,
+        modelTrack: 0.01,
+        lensTrack: 0.0,
+        paramsTrack: 0.015,
+        dateTrack: 0.06,
+      };
+    default:
+      return {
+        primaryFont: FONT_STACKS.sans,
+        secondaryFont: FONT_STACKS.sans,
+        metaFont: FONT_STACKS.sans,
+        modelWeight: 600,
+        paramsWeight: 600,
+        sizeBoost: 0.96,
+        modelTrack: 0.035,
+        lensTrack: 0.022,
+        paramsTrack: 0.02,
+        dateTrack: 0.09,
+      };
+  }
+}
+
+function measureTrackedText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  trackingPx: number
+): number {
+  if (!text) return 0;
+  if (Math.abs(trackingPx) < 0.05) return ctx.measureText(text).width;
+  const chars = Array.from(text);
+  const sum = chars.reduce((acc, ch) => acc + ctx.measureText(ch).width, 0);
+  return sum + Math.max(0, chars.length - 1) * trackingPx;
+}
+
+function fillTrackedText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  trackingPx: number,
+  align: 'left' | 'center' | 'right' = 'left'
+): number {
+  if (!text) return 0;
+  const totalW = measureTrackedText(ctx, text, trackingPx);
+  if (Math.abs(trackingPx) < 0.05) {
+    ctx.textAlign = align;
+    ctx.fillText(text, x, y);
+    return totalW;
+  }
+  const chars = Array.from(text);
+  let cursor = align === 'center' ? x - totalW / 2 : align === 'right' ? x - totalW : x;
+  ctx.textAlign = 'left';
+  chars.forEach((ch) => {
+    ctx.fillText(ch, cursor, y);
+    cursor += ctx.measureText(ch).width + trackingPx;
+  });
+  return totalW;
+}
+
+function dedupeBrandFromModel(model: string, brand: ConcreteBrand | 'custom' | 'none', isManualOverride: boolean): string {
+  if (!model || isManualOverride || brand === 'none' || brand === 'custom') return model;
+  if (brand === 'lumix') {
+    const trimmed = model.replace(/^LUMIX\s+/i, '').trim();
+    return trimmed || model;
+  }
+  if (brand === 'leica') {
+    return model.replace(/^LEICA\s+/i, '').trim() || model;
+  }
+  if (brand === 'hasselblad') {
+    return model.replace(/^HASSELBLAD\s+/i, '').trim() || model;
+  }
+  return model;
+}
+
 export function resolveCaption(photo: PhotoItem, settings: FrameSettings): ResolvedCaption {
   const ov = photo.exifOverride;
   const exif = photo.exif;
@@ -63,7 +201,8 @@ export function resolveCaption(photo: PhotoItem, settings: FrameSettings): Resol
     brand = settings.logoMode;
   }
 
-  const model = settings.showModel ? (ov.model ?? exif.model).trim() : '';
+  const rawModel = settings.showModel ? (ov.model ?? exif.model).trim() : '';
+  const model = dedupeBrandFromModel(rawModel, brand, Boolean(ov.model?.trim()));
   const lens = settings.showLens ? (ov.lens ?? exif.lens).trim() : '';
 
   const focal = settings.showFocalLength
@@ -74,7 +213,7 @@ export function resolveCaption(photo: PhotoItem, settings: FrameSettings): Resol
   const iso = settings.showIso ? (ov.isoText ?? formatIso(exif.iso)).trim() : '';
 
   const paramsList = [focal, aperture, shutter, iso].filter(Boolean);
-  const paramsInline = paramsList.join('  ');
+  const paramsInline = paramsList.join(' · ');
 
   const date = settings.showDate ? (ov.dateText ?? exif.dateTaken).trim() : '';
   const title = settings.showTitle ? (ov.title ?? settings.defaultTitle ?? '').trim() : '';
@@ -407,23 +546,31 @@ function drawClassicBar(
   customLogoImg: HTMLImageElement | null,
   settings: FrameSettings,
   ink: ReturnType<typeof resolveInkPalette>,
-  fontFamily: string,
+  _fontFamily: string,
   barRect: { x: number; y: number; w: number; h: number },
   shortSide: number,
   forceSingleLine = false,
   bottomSafePx = 0
 ): void {
   const { x, y, w, h } = barRect;
+  const tp = getTypoProfile(settings.fontStyle);
   const tScale = Math.max(0.7, Math.min(1.4, settings.textScale));
   const lScale = Math.max(0.7, Math.min(1.4, settings.logoScale));
   const compact = forceSingleLine || h < shortSide * 0.072;
 
-  const primaryFsBase = (compact ? Math.min(h * 0.36, shortSide * 0.0225) : Math.min(h * 0.255, shortSide * 0.0255)) * tScale;
-  const secondaryFsBase = primaryFsBase * 0.80;
-  const logoHBase = (compact ? Math.min(h * 0.36, shortSide * 0.0225) : Math.min(h * 0.29, shortSide * 0.0285)) * lScale;
+  const primaryFsBase =
+    (compact ? Math.min(h * 0.35, shortSide * 0.0215) : Math.min(h * 0.245, shortSide * 0.0245)) *
+    tScale *
+    tp.sizeBoost;
+  const secondaryFsBase = Math.min(h * 0.19, shortSide * 0.0175) * tScale;
+  const paramsFsBase =
+    (compact ? Math.min(h * 0.34, shortSide * 0.0205) : Math.min(h * 0.225, shortSide * 0.0225)) *
+    tScale *
+    (settings.fontStyle === 'condensed' ? 1.14 : settings.fontStyle === 'mono' ? 0.90 : 0.96);
+  const logoHBase = (compact ? Math.min(h * 0.35, shortSide * 0.0215) : Math.min(h * 0.265, shortSide * 0.0255)) * lScale;
   // Optical vertical center inside the full visible white band [photoBottom, paperBottom],
   // clamped cleanly so text never enters the physical guillotine safe zone.
-  const minSafeHalf = compact ? primaryFsBase * 0.65 : primaryFsBase * 1.15;
+  const minSafeHalf = compact ? primaryFsBase * 0.65 : Math.max(primaryFsBase, paramsFsBase) * 1.12;
   const centerY = Math.min(y + h - bottomSafePx - minSafeHalf, y + h * 0.50);
 
   const leftSingleText = [caption.model, caption.lens].filter(Boolean).join('  ·  ');
@@ -437,16 +584,17 @@ function drawClassicBar(
 
   const measureSide = (scaleFactor: number) => {
     const pFs = primaryFsBase * scaleFactor;
+    const prFs = paramsFsBase * scaleFactor;
     const sFs = secondaryFsBase * scaleFactor;
     const lH = logoHBase * scaleFactor;
-    const gap = Math.max(6, pFs * 0.80);
+    const gap = Math.max(6, prFs * 0.95);
 
     let logoW = 0;
     if (caption.brand === 'custom' && customLogoImg) {
       logoW = (customLogoImg.naturalWidth / Math.max(1, customLogoImg.naturalHeight)) * lH * 1.15;
     } else if (caption.brand === 'custom' && caption.customBrandLabel) {
-      ctx.font = `700 ${Math.round(pFs * 1.05)}px ${fontFamily}`;
-      logoW = ctx.measureText(caption.customBrandLabel).width;
+      ctx.font = `700 ${Math.round(pFs)}px ${tp.primaryFont}`;
+      logoW = measureTrackedText(ctx, caption.customBrandLabel, pFs * 0.06);
     } else if (caption.brand !== 'none' && caption.brand !== 'custom') {
       logoW = measureBrandMarkWidth(ctx, caption.brand, lH, settings.showAccent);
     }
@@ -454,29 +602,41 @@ function drawClassicBar(
     let leftTextW = 0;
     let rightTotalW = 0;
     if (compact) {
-      ctx.font = `500 ${Math.round(pFs)}px ${fontFamily}`;
-      leftTextW = leftSingleText ? ctx.measureText(leftSingleText).width : 0;
-      ctx.font = `500 ${Math.round(pFs)}px ${fontFamily}`;
-      rightTotalW = rightSingleText ? ctx.measureText(rightSingleText).width : 0;
+      ctx.font = `${tp.modelWeight} ${Math.round(pFs)}px ${tp.primaryFont}`;
+      const mW = caption.model ? measureTrackedText(ctx, caption.model, pFs * tp.modelTrack) : 0;
+      ctx.font = `400 ${Math.round(sFs)}px ${tp.secondaryFont}`;
+      const lW = caption.lens
+        ? measureTrackedText(ctx, caption.model ? `  ·  ${caption.lens}` : caption.lens, sFs * tp.lensTrack)
+        : 0;
+      leftTextW = mW + lW;
+
+      ctx.font = `${tp.paramsWeight} ${Math.round(prFs)}px ${tp.metaFont}`;
+      const parW = caption.paramsInline ? measureTrackedText(ctx, caption.paramsInline, prFs * tp.paramsTrack) : 0;
+      ctx.font = `400 ${Math.round(sFs * 0.95)}px ${tp.secondaryFont}`;
+      const dW = caption.date
+        ? measureTrackedText(ctx, caption.paramsInline ? `   ${caption.date}` : caption.date, sFs * tp.dateTrack)
+        : 0;
+      rightTotalW = parW + dW;
     } else {
-      ctx.font = `600 ${Math.round(pFs)}px ${fontFamily}`;
-      const modelW = caption.model ? ctx.measureText(caption.model).width : 0;
-      const paramsW = caption.paramsInline ? ctx.measureText(caption.paramsInline).width : 0;
-      ctx.font = `400 ${Math.round(sFs)}px ${fontFamily}`;
-      const lensW = caption.lens ? ctx.measureText(caption.lens).width : 0;
-      const dateW = caption.date ? ctx.measureText(caption.date).width : 0;
+      ctx.font = `${tp.modelWeight} ${Math.round(pFs)}px ${tp.primaryFont}`;
+      const modelW = caption.model ? measureTrackedText(ctx, caption.model, pFs * tp.modelTrack) : 0;
+      ctx.font = `${tp.paramsWeight} ${Math.round(prFs)}px ${tp.metaFont}`;
+      const paramsW = caption.paramsInline ? measureTrackedText(ctx, caption.paramsInline, prFs * tp.paramsTrack) : 0;
+      ctx.font = `400 ${Math.round(sFs)}px ${tp.secondaryFont}`;
+      const lensW = caption.lens ? measureTrackedText(ctx, caption.lens, sFs * tp.lensTrack) : 0;
+      const dateW = caption.date ? measureTrackedText(ctx, caption.date, sFs * tp.dateTrack) : 0;
       leftTextW = Math.max(modelW, lensW);
       rightTotalW = Math.max(paramsW, dateW);
     }
 
     const dividerBlock =
-      hasLogo && hasLeftText && settings.showDivider ? gap * 1.85 : hasLogo && hasLeftText ? gap : 0;
+      hasLogo && hasLeftText && settings.showDivider ? gap * 2.1 : hasLogo && hasLeftText ? gap : 0;
     const leftTotalW = logoW + dividerBlock + leftTextW;
-    return { pFs, sFs, lH, gap, logoW, dividerBlock, leftTotalW, rightTotalW };
+    return { pFs, prFs, sFs, lH, gap, logoW, dividerBlock, leftTotalW, rightTotalW };
   };
 
   let m = measureSide(1);
-  const minBetween = hasRight && (hasLogo || hasLeftText) ? w * 0.04 : 0;
+  const minBetween = hasRight && (hasLogo || hasLeftText) ? w * 0.045 : 0;
   const needed = m.leftTotalW + m.rightTotalW + minBetween;
   if (needed > w && needed > 0) {
     const shrink = Math.max(0.50, w / needed);
@@ -496,11 +656,9 @@ function drawClassicBar(
       ctx.drawImage(customLogoImg, cursorX, centerY - imgH / 2, imgW, imgH);
       cursorX += imgW;
     } else if (caption.brand === 'custom' && caption.customBrandLabel) {
-      ctx.font = `700 ${Math.round(m.pFs * 1.05)}px ${fontFamily}`;
+      ctx.font = `700 ${Math.round(m.pFs)}px ${tp.primaryFont}`;
       ctx.fillStyle = ink.primary;
-      ctx.textAlign = 'left';
-      ctx.fillText(caption.customBrandLabel, cursorX, centerY);
-      cursorX += ctx.measureText(caption.customBrandLabel).width;
+      cursorX += fillTrackedText(ctx, caption.customBrandLabel, cursorX, centerY, m.pFs * 0.06, 'left');
     } else if (caption.brand !== 'none' && caption.brand !== 'custom') {
       const drawn = drawBrandMark(ctx, {
         brand: caption.brand,
@@ -517,15 +675,15 @@ function drawClassicBar(
 
     if (hasLeftText) {
       if (settings.showDivider) {
-        const divX = cursorX + m.gap * 0.92;
-        const divH = compact ? m.pFs * 0.95 : Math.max(m.pFs * 1.4, m.lH * 1.25);
+        const divX = cursorX + m.gap * 1.05;
+        const divH = compact ? m.prFs * 0.92 : Math.max(m.prFs * 1.75, m.lH * 1.35);
         ctx.strokeStyle = ink.divider;
-        ctx.lineWidth = Math.max(1, shortSide * 0.0014);
+        ctx.lineWidth = Math.max(1, shortSide * 0.0012);
         ctx.beginPath();
         ctx.moveTo(divX, centerY - divH / 2);
         ctx.lineTo(divX, centerY + divH / 2);
         ctx.stroke();
-        cursorX += m.gap * 1.85;
+        cursorX += m.gap * 2.1;
       } else {
         cursorX += m.gap;
       }
@@ -534,35 +692,33 @@ function drawClassicBar(
 
   // Draw Left: Model & Lens
   if (hasLeftText) {
-    ctx.textAlign = 'left';
     if (compact) {
       if (caption.model) {
-        ctx.font = `600 ${Math.round(m.pFs)}px ${fontFamily}`;
+        ctx.font = `${tp.modelWeight} ${Math.round(m.pFs)}px ${tp.primaryFont}`;
         ctx.fillStyle = ink.primary;
-        ctx.fillText(caption.model, cursorX, centerY);
-        cursorX += ctx.measureText(caption.model).width;
+        cursorX += fillTrackedText(ctx, caption.model, cursorX, centerY, m.pFs * tp.modelTrack, 'left');
         if (caption.lens) {
-          ctx.font = `400 ${Math.round(m.pFs * 0.88)}px ${fontFamily}`;
+          ctx.font = `400 ${Math.round(m.sFs)}px ${tp.secondaryFont}`;
           ctx.fillStyle = ink.secondary;
-          ctx.fillText(`  ·  ${caption.lens}`, cursorX, centerY);
+          fillTrackedText(ctx, `  ·  ${caption.lens}`, cursorX, centerY + m.sFs * 0.02, m.sFs * tp.lensTrack, 'left');
         }
       } else if (caption.lens) {
-        ctx.font = `500 ${Math.round(m.pFs)}px ${fontFamily}`;
+        ctx.font = `400 ${Math.round(m.sFs)}px ${tp.secondaryFont}`;
         ctx.fillStyle = ink.secondary;
-        ctx.fillText(caption.lens, cursorX, centerY);
+        fillTrackedText(ctx, caption.lens, cursorX, centerY, m.sFs * tp.lensTrack, 'left');
       }
     } else {
       const hasTwoLines = Boolean(caption.model && caption.lens);
-      const lineGap = m.pFs * 0.62;
+      const lineGap = Math.max(m.prFs * 0.56, m.sFs * 0.78);
       if (caption.model) {
-        ctx.font = `600 ${Math.round(m.pFs)}px ${fontFamily}`;
+        ctx.font = `${tp.modelWeight} ${Math.round(m.pFs)}px ${tp.primaryFont}`;
         ctx.fillStyle = ink.primary;
-        ctx.fillText(caption.model, cursorX, hasTwoLines ? centerY - lineGap : centerY);
+        fillTrackedText(ctx, caption.model, cursorX, hasTwoLines ? centerY - lineGap : centerY, m.pFs * tp.modelTrack, 'left');
       }
       if (caption.lens) {
-        ctx.font = `400 ${Math.round(m.sFs)}px ${fontFamily}`;
+        ctx.font = `400 ${Math.round(m.sFs)}px ${tp.secondaryFont}`;
         ctx.fillStyle = ink.secondary;
-        ctx.fillText(caption.lens, cursorX, hasTwoLines ? centerY + lineGap : centerY);
+        fillTrackedText(ctx, caption.lens, cursorX, hasTwoLines ? centerY + lineGap : centerY, m.sFs * tp.lensTrack, 'left');
       }
     }
   }
@@ -570,39 +726,44 @@ function drawClassicBar(
   // Draw Right: EXIF Params & Date
   if (hasRight) {
     const rightX = x + w;
-    ctx.textAlign = 'right';
     if (compact) {
       if (caption.date && caption.paramsInline) {
-        ctx.font = `400 ${Math.round(m.pFs * 0.86)}px ${fontFamily}`;
+        ctx.font = `400 ${Math.round(m.sFs * 0.95)}px ${tp.secondaryFont}`;
         ctx.fillStyle = ink.muted;
-        const dateLabel = `   ${caption.date}`;
-        const dateW = ctx.measureText(dateLabel).width;
-        ctx.fillText(dateLabel, rightX, centerY);
-        ctx.font = `600 ${Math.round(m.pFs)}px ${fontFamily}`;
+        const dateW = fillTrackedText(ctx, `   ${caption.date}`, rightX, centerY + m.sFs * 0.02, sOrTrack(m.sFs, tp.dateTrack), 'right');
+        ctx.font = `${tp.paramsWeight} ${Math.round(m.prFs)}px ${tp.metaFont}`;
         ctx.fillStyle = ink.primary;
-        ctx.fillText(caption.paramsInline, rightX - dateW, centerY);
+        fillTrackedText(ctx, caption.paramsInline, rightX - dateW, centerY, m.prFs * tp.paramsTrack, 'right');
+      } else if (caption.paramsInline) {
+        ctx.font = `${tp.paramsWeight} ${Math.round(m.prFs)}px ${tp.metaFont}`;
+        ctx.fillStyle = ink.primary;
+        fillTrackedText(ctx, caption.paramsInline, rightX, centerY, m.prFs * tp.paramsTrack, 'right');
       } else {
-        ctx.font = caption.paramsInline ? `600 ${Math.round(m.pFs)}px ${fontFamily}` : `400 ${Math.round(m.pFs * 0.9)}px ${fontFamily}`;
-        ctx.fillStyle = caption.paramsInline ? ink.primary : ink.muted;
-        ctx.fillText(caption.paramsInline || caption.date, rightX, centerY);
+        ctx.font = `400 ${Math.round(m.sFs * 0.95)}px ${tp.secondaryFont}`;
+        ctx.fillStyle = ink.muted;
+        fillTrackedText(ctx, caption.date, rightX, centerY, m.sFs * tp.dateTrack, 'right');
       }
     } else {
       const hasTwoLines = Boolean(caption.paramsInline && caption.date);
-      const lineGap = m.pFs * 0.62;
+      const lineGap = Math.max(m.prFs * 0.56, m.sFs * 0.78);
       if (caption.paramsInline) {
-        ctx.font = `600 ${Math.round(m.pFs)}px ${fontFamily}`;
+        ctx.font = `${tp.paramsWeight} ${Math.round(m.prFs)}px ${tp.metaFont}`;
         ctx.fillStyle = ink.primary;
-        ctx.fillText(caption.paramsInline, rightX, hasTwoLines ? centerY - lineGap : centerY);
+        fillTrackedText(ctx, caption.paramsInline, rightX, hasTwoLines ? centerY - lineGap : centerY, m.prFs * tp.paramsTrack, 'right');
       }
       if (caption.date) {
-        ctx.font = `400 ${Math.round(m.sFs)}px ${fontFamily}`;
+        ctx.font = `400 ${Math.round(m.sFs)}px ${tp.secondaryFont}`;
         ctx.fillStyle = ink.muted;
-        ctx.fillText(caption.date, rightX, hasTwoLines ? centerY + lineGap : centerY);
+        fillTrackedText(ctx, caption.date, rightX, hasTwoLines ? centerY + lineGap : centerY, m.sFs * tp.dateTrack, 'right');
       }
     }
   }
 
   ctx.restore();
+}
+
+function sOrTrack(fs: number, ratio: number): number {
+  return fs * ratio;
 }
 
 function drawGalleryBar(

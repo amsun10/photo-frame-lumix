@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FolderOpen, ImagePlus, Sparkles } from 'lucide-react';
 import { formatRatioName, getPaperLabel } from '../constants/papers';
 import type { BackdropId, CropState, FrameSettings, PhotoItem } from '../types';
-import { preloadCustomLogo, renderFramedPhoto } from '../utils/frameRenderer';
+import { ensureFontsLoaded, preloadCustomLogo, renderFramedPhoto } from '../utils/frameRenderer';
 import { computeFrameLayout } from '../utils/layoutEngine';
 
 interface CanvasStageProps {
@@ -53,15 +53,17 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
 
   useEffect(() => {
     let alive = true;
+    const tasks: Promise<unknown>[] = [ensureFontsLoaded()];
     if (settings.customLogoDataUrl) {
-      preloadCustomLogo(settings.customLogoDataUrl).then(() => {
-        if (alive) setLogoReadyTick((t) => t + 1);
-      });
+      tasks.push(preloadCustomLogo(settings.customLogoDataUrl));
     }
+    void Promise.allSettled(tasks).then(() => {
+      if (alive) setLogoReadyTick((t) => t + 1);
+    });
     return () => {
       alive = false;
     };
-  }, [settings.customLogoDataUrl]);
+  }, [settings.fontStyle, settings.customLogoDataUrl]);
 
   const previewLayout = useMemo(() => {
     if (!photo) return null;

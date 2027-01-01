@@ -89,9 +89,10 @@ export const DEFAULT_SETTINGS: FrameSettings = {
 };
 
 export const FONT_STACKS = {
-  sans: '"SF Pro Display", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, -apple-system, sans-serif',
-  serif: '"Georgia", "Times New Roman", "Songti SC", "STSong", "Noto Serif CJK SC", "SimSun", serif',
-  mono: '"JetBrains Mono", "SF Mono", "Cascadia Mono", "Consolas", "Courier New", monospace',
+  sans: '"Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, -apple-system, sans-serif',
+  condensed: '"Barlow Condensed", "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif',
+  serif: '"Cormorant Garamond", "Georgia", "Songti SC", "STSong", "Noto Serif CJK SC", serif',
+  mono: '"IBM Plex Mono", "JetBrains Mono", "SF Mono", "Consolas", monospace',
 };
 
 export function mmToPx(mm: number, dpi: number): number {

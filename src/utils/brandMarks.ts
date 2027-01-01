@@ -81,7 +81,7 @@ export function drawBrandMark(
       ctx.fill();
 
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = `italic 700 ${Math.round(height * 0.36)}px "Georgia", "Times New Roman", serif`;
+      ctx.font = `italic 600 ${Math.round(height * 0.44)}px "Cormorant Garamond", "Georgia", serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('Leica', cx, centerY + height * 0.02);
@@ -137,25 +137,25 @@ export function drawBrandMark(
 
   switch (brand) {
     case 'lumix': {
-      // Custom crisp geometric LUMIX wordmark with iconic L-bar accent
-      const fs = Math.round(height * 0.96);
-      const font = `800 ${fs}px "SF Pro Display", "Segoe UI", "Helvetica Neue", Arial, sans-serif`;
-      drawnW = renderWordmark('LUMIX', font, fs * 0.14, {
+      // Bespoke architectural geometric LUMIX lockup with hairline precision accent bar
+      const fs = Math.round(height * 0.92);
+      const font = `800 ${fs}px "Inter", "Helvetica Neue", Arial, sans-serif`;
+      drawnW = renderWordmark('LUMIX', font, fs * 0.22, {
         withDot: false,
       });
       if (showAccent) {
         const startX = align === 'center' ? x - drawnW / 2 : x;
-        const barW = drawnW * 0.28;
-        const barH = Math.max(1.5, height * 0.11);
+        const barW = drawnW * 0.22;
+        const barH = Math.max(1.2, height * 0.085);
         ctx.fillStyle = accentColor;
-        ctx.fillRect(startX, centerY + height * 0.56, barW, barH);
+        ctx.fillRect(startX, centerY + height * 0.50, barW, barH);
       }
       break;
     }
     case 'panasonic': {
-      const fs = Math.round(height * 0.88);
-      const font = `700 ${fs}px "SF Pro Display", "Segoe UI", Arial, sans-serif`;
-      drawnW = renderWordmark('Panasonic', font, fs * 0.02);
+      const fs = Math.round(height * 0.86);
+      const font = `700 ${fs}px "Inter", "Helvetica Neue", Arial, sans-serif`;
+      drawnW = renderWordmark('Panasonic', font, fs * 0.03);
       break;
     }
     case 'leica': {
@@ -163,60 +163,60 @@ export function drawBrandMark(
       break;
     }
     case 'sony': {
-      const fs = Math.round(height * 0.86);
-      const font = `600 ${fs}px "Georgia", "Times New Roman", serif`;
-      drawnW = renderWordmark('SONY', font, fs * 0.18);
+      const fs = Math.round(height * 0.92);
+      const font = `600 ${fs}px "Cormorant Garamond", "Georgia", serif`;
+      drawnW = renderWordmark('SONY', font, fs * 0.22);
       break;
     }
     case 'canon': {
-      const fs = Math.round(height * 0.94);
-      const font = `700 ${fs}px "Georgia", "Times New Roman", serif`;
-      drawnW = renderWordmark('Canon', font, fs * 0.02, {
+      const fs = Math.round(height * 0.96);
+      const font = `700 ${fs}px "Cormorant Garamond", "Georgia", serif`;
+      drawnW = renderWordmark('Canon', font, fs * 0.03, {
         withDot: false,
       });
       if (showAccent) {
         const startX = align === 'center' ? x - drawnW / 2 : x;
         ctx.fillStyle = accentColor;
-        ctx.fillRect(startX, centerY + height * 0.54, drawnW, Math.max(1.4, height * 0.09));
+        ctx.fillRect(startX, centerY + height * 0.48, drawnW, Math.max(1.2, height * 0.075));
       }
       break;
     }
     case 'nikon': {
-      const fs = Math.round(height * 0.90);
-      const font = `italic 800 ${fs}px "SF Pro Display", "Segoe UI", Arial, sans-serif`;
-      drawnW = renderWordmark('Nikon', font, fs * 0.04, {
+      const fs = Math.round(height * 0.86);
+      const font = `italic 700 ${fs}px "Inter", "Helvetica Neue", Arial, sans-serif`;
+      drawnW = renderWordmark('Nikon', font, fs * 0.05, {
         badgeStyle: showAccent ? 'box' : 'none',
       });
       break;
     }
     case 'fujifilm': {
-      const fs = Math.round(height * 0.82);
-      const font = `700 ${fs}px "SF Pro Display", "Segoe UI", Arial, sans-serif`;
-      drawnW = renderWordmark('FUJIFILM', font, fs * 0.10);
+      const fs = Math.round(height * 0.80);
+      const font = `700 ${fs}px "Inter", "Helvetica Neue", Arial, sans-serif`;
+      drawnW = renderWordmark('FUJIFILM', font, fs * 0.14);
       break;
     }
     case 'om': {
-      const fs = Math.round(height * 0.80);
-      const font = `700 ${fs}px "SF Pro Display", "Segoe UI", Arial, sans-serif`;
-      drawnW = renderWordmark('OM SYSTEM', font, fs * 0.12);
+      const fs = Math.round(height * 0.78);
+      const font = `700 ${fs}px "Inter", "Helvetica Neue", Arial, sans-serif`;
+      drawnW = renderWordmark('OM SYSTEM', font, fs * 0.15);
       break;
     }
     case 'olympus': {
-      const fs = Math.round(height * 0.82);
-      const font = `700 ${fs}px "SF Pro Display", "Segoe UI", Arial, sans-serif`;
-      drawnW = renderWordmark('OLYMPUS', font, fs * 0.12);
+      const fs = Math.round(height * 0.80);
+      const font = `700 ${fs}px "Inter", "Helvetica Neue", Arial, sans-serif`;
+      drawnW = renderWordmark('OLYMPUS', font, fs * 0.16);
       break;
     }
     case 'hasselblad': {
-      const fs = Math.round(height * 0.74);
-      const font = `500 ${fs}px "SF Pro Display", "Segoe UI", Arial, sans-serif`;
-      drawnW = renderWordmark('HASSELBLAD', font, fs * 0.24);
+      const fs = Math.round(height * 0.72);
+      const font = `500 ${fs}px "Inter", "Helvetica Neue", Arial, sans-serif`;
+      drawnW = renderWordmark('HASSELBLAD', font, fs * 0.28);
       break;
     }
     case 'ricoh': {
-      const fs = Math.round(height * 0.84);
-      const font = `700 ${fs}px "SF Pro Display", "Segoe UI", Arial, sans-serif`;
-      drawnW = renderWordmark('RICOH', font, fs * 0.15, {
+      const fs = Math.round(height * 0.82);
+      const font = `700 ${fs}px "Inter", "Helvetica Neue", Arial, sans-serif`;
+      drawnW = renderWordmark('RICOH', font, fs * 0.18, {
         withDot: true,
         dotSide: 'left',
       });
@@ -245,56 +245,56 @@ export function measureBrandMarkWidth(
   let w = 0;
   switch (brand) {
     case 'lumix': {
-      const fs = Math.round(height * 0.96);
-      w = measureTracked('LUMIX', `800 ${fs}px "SF Pro Display", "Segoe UI", "Helvetica Neue", Arial, sans-serif`, fs * 0.14);
+      const fs = Math.round(height * 0.92);
+      w = measureTracked('LUMIX', `800 ${fs}px "Inter", "Helvetica Neue", Arial, sans-serif`, fs * 0.22);
       break;
     }
     case 'panasonic': {
-      const fs = Math.round(height * 0.88);
-      w = measureTracked('Panasonic', `700 ${fs}px "SF Pro Display", "Segoe UI", Arial, sans-serif`, fs * 0.02);
+      const fs = Math.round(height * 0.86);
+      w = measureTracked('Panasonic', `700 ${fs}px "Inter", "Helvetica Neue", Arial, sans-serif`, fs * 0.03);
       break;
     }
     case 'leica':
       w = height * 1.12;
       break;
     case 'sony': {
-      const fs = Math.round(height * 0.86);
-      w = measureTracked('SONY', `600 ${fs}px "Georgia", "Times New Roman", serif`, fs * 0.18);
+      const fs = Math.round(height * 0.92);
+      w = measureTracked('SONY', `600 ${fs}px "Cormorant Garamond", "Georgia", serif`, fs * 0.22);
       break;
     }
     case 'canon': {
-      const fs = Math.round(height * 0.94);
-      w = measureTracked('Canon', `700 ${fs}px "Georgia", "Times New Roman", serif`, fs * 0.02);
+      const fs = Math.round(height * 0.96);
+      w = measureTracked('Canon', `700 ${fs}px "Cormorant Garamond", "Georgia", serif`, fs * 0.03);
       break;
     }
     case 'nikon': {
-      const fs = Math.round(height * 0.90);
-      w = measureTracked('Nikon', `italic 800 ${fs}px "SF Pro Display", "Segoe UI", Arial, sans-serif`, fs * 0.04) + (showAccent ? height * 0.68 : 0);
+      const fs = Math.round(height * 0.86);
+      w = measureTracked('Nikon', `italic 700 ${fs}px "Inter", "Helvetica Neue", Arial, sans-serif`, fs * 0.05) + (showAccent ? height * 0.68 : 0);
       break;
     }
     case 'fujifilm': {
-      const fs = Math.round(height * 0.82);
-      w = measureTracked('FUJIFILM', `700 ${fs}px "SF Pro Display", "Segoe UI", Arial, sans-serif`, fs * 0.10);
+      const fs = Math.round(height * 0.80);
+      w = measureTracked('FUJIFILM', `700 ${fs}px "Inter", "Helvetica Neue", Arial, sans-serif`, fs * 0.14);
       break;
     }
     case 'om': {
-      const fs = Math.round(height * 0.80);
-      w = measureTracked('OM SYSTEM', `700 ${fs}px "SF Pro Display", "Segoe UI", Arial, sans-serif`, fs * 0.12);
+      const fs = Math.round(height * 0.78);
+      w = measureTracked('OM SYSTEM', `700 ${fs}px "Inter", "Helvetica Neue", Arial, sans-serif`, fs * 0.15);
       break;
     }
     case 'olympus': {
-      const fs = Math.round(height * 0.82);
-      w = measureTracked('OLYMPUS', `700 ${fs}px "SF Pro Display", "Segoe UI", Arial, sans-serif`, fs * 0.12);
+      const fs = Math.round(height * 0.80);
+      w = measureTracked('OLYMPUS', `700 ${fs}px "Inter", "Helvetica Neue", Arial, sans-serif`, fs * 0.16);
       break;
     }
     case 'hasselblad': {
-      const fs = Math.round(height * 0.74);
-      w = measureTracked('HASSELBLAD', `500 ${fs}px "SF Pro Display", "Segoe UI", Arial, sans-serif`, fs * 0.24);
+      const fs = Math.round(height * 0.72);
+      w = measureTracked('HASSELBLAD', `500 ${fs}px "Inter", "Helvetica Neue", Arial, sans-serif`, fs * 0.28);
       break;
     }
     case 'ricoh': {
-      const fs = Math.round(height * 0.84);
-      w = measureTracked('RICOH', `700 ${fs}px "SF Pro Display", "Segoe UI", Arial, sans-serif`, fs * 0.15) + (showAccent ? height * 0.64 : 0);
+      const fs = Math.round(height * 0.82);
+      w = measureTracked('RICOH', `700 ${fs}px "Inter", "Helvetica Neue", Arial, sans-serif`, fs * 0.18) + (showAccent ? height * 0.64 : 0);
       break;
     }
   }

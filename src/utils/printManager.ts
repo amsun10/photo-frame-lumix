@@ -1,6 +1,6 @@
 import { mmToPx } from '../constants/papers';
 import type { FrameSettings, PhotoItem } from '../types';
-import { preloadCustomLogo, renderFramedPhoto, resolveEffectiveSettings } from './frameRenderer';
+import { ensureFontsLoaded, preloadCustomLogo, renderFramedPhoto, resolveEffectiveSettings } from './frameRenderer';
 import { computeFrameLayout } from './layoutEngine';
 
 export interface DirectPrintOptions {
@@ -393,7 +393,7 @@ export async function printPhotosDirectly(
     const eff = resolveEffectiveSettings(globalSettings, p);
     if (eff.customLogoDataUrl) logoUrls.add(eff.customLogoDataUrl);
   }
-  await Promise.all(Array.from(logoUrls).map((u) => preloadCustomLogo(u)));
+  await Promise.all([ensureFontsLoaded(), ...Array.from(logoUrls).map((u) => preloadCustomLogo(u))]);
 
   if (opts.paperLayout === 'exact') {
     const pages: Array<{

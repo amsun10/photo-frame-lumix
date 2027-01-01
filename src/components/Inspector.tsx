@@ -543,9 +543,10 @@ export const Inspector: React.FC<InspectorProps> = ({
               <div className="segmented">
                 {(
                   [
-                    ['sans', '无衬线'],
-                    ['serif', '衬线体'],
-                    ['mono', '等宽'],
+                    ['sans', '现代'],
+                    ['condensed', '铭牌'],
+                    ['serif', '人文衬线'],
+                    ['mono', '胶片等宽'],
                   ] as Array<[FontStyleId, string]>
                 ).map(([id, label]) => (
                   <button

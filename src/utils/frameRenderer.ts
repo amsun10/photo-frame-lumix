@@ -766,6 +766,46 @@ function sOrTrack(fs: number, ratio: number): number {
   return fs * ratio;
 }
 
+function measureInkBox(
+  ctx: CanvasRenderingContext2D,
+  text: string
+): { ascent: number; descent: number; height: number } {
+  const prev = ctx.textBaseline;
+  ctx.textBaseline = 'alphabetic';
+  const m = ctx.measureText(text || 'Hg');
+  ctx.textBaseline = prev;
+  if (
+    typeof m.actualBoundingBoxAscent === 'number' &&
+    typeof m.actualBoundingBoxDescent === 'number' &&
+    m.actualBoundingBoxAscent + m.actualBoundingBoxDescent > 0
+  ) {
+    const ascent = m.actualBoundingBoxAscent;
+    const descent = m.actualBoundingBoxDescent;
+    return { ascent, descent, height: ascent + descent };
+  }
+  const match = ctx.font.match(/(\d+(?:\.\d+)?)px/);
+  const fs = match ? parseFloat(match[1]) : 16;
+  return { ascent: fs * 0.72, descent: fs * 0.16, height: fs * 0.88 };
+}
+
+/** Draw text whose actual visual ink midpoint lands strictly on `centerY`. */
+function drawInkCenteredText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  centerY: number,
+  trackingPx: number,
+  align: 'left' | 'center' | 'right' = 'left'
+): number {
+  const box = measureInkBox(ctx, text);
+  const prevBaseline = ctx.textBaseline;
+  ctx.textBaseline = 'alphabetic';
+  const baselineY = centerY + (box.ascent - box.descent) / 2;
+  const w = fillTrackedText(ctx, text, x, baselineY, trackingPx, align);
+  ctx.textBaseline = prevBaseline;
+  return w;
+}
+
 function drawGalleryBar(
   ctx: CanvasRenderingContext2D,
   caption: ResolvedCaption,
@@ -782,15 +822,13 @@ function drawGalleryBar(
   const tScale = Math.max(0.7, Math.min(1.4, settings.textScale));
   const lScale = Math.max(0.7, Math.min(1.4, settings.logoScale));
 
-  const mainFs = Math.min(h * 0.24, shortSide * 0.0235) * tScale;
-  const metaFs = mainFs * 0.78;
-  const logoH = Math.min(h * 0.22, shortSide * 0.022) * lScale;
-  // Dead-center vertically inside the full visible white band [photoBottom, paperBottom]
-  const centerY = Math.min(y + h - bottomSafePx - mainFs * 1.15, y + h * 0.50);
+  const mainFsBase = Math.min(h * 0.24, shortSide * 0.0235) * tScale;
+  const metaFsBase = mainFsBase * 0.78;
+  const logoHBase = Math.min(h * 0.22, shortSide * 0.022) * lScale;
 
   const metaParts: string[] = [...caption.paramsList];
   if (caption.date) metaParts.push(caption.date);
-  const metaLine = metaParts.join('  ·  ');
+  const metaLine = metaParts.join(' · ');
 
   const topTitle = [caption.title, caption.model, caption.lens].filter(Boolean);
   const hasLogo =
@@ -804,25 +842,34 @@ function drawGalleryBar(
   const showTopRow = hasLogo || topTitle.length > 0;
 
   ctx.save();
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'center';
-
   let scale = 1;
-  ctx.font = `400 ${Math.round(metaFs)}px ${fontFamily}`;
-  const metaW = metaLine ? ctx.measureText(metaLine).width : 0;
-  ctx.font = `600 ${Math.round(mainFs)}px ${fontFamily}`;
+  ctx.font = `400 ${Math.round(metaFsBase)}px ${fontFamily}`;
+  const metaW = metaLine ? measureTrackedText(ctx, metaLine, metaFsBase * 0.02) : 0;
+  ctx.font = `600 ${Math.round(mainFsBase)}px ${fontFamily}`;
   const topTextW = topText ? ctx.measureText(topText).width : 0;
-  const maxW = Math.max(metaW, topTextW + (hasLogo ? logoH * 4 : 0));
+  const maxW = Math.max(metaW, topTextW + (hasLogo ? logoHBase * 4.5 : 0));
   if (maxW > w * 0.96 && maxW > 0) {
     scale = Math.max(0.55, (w * 0.96) / maxW);
   }
 
-  const mFs = mainFs * scale;
-  const sFs = metaFs * scale;
-  const lH = logoH * scale;
-  const bothRows = showTopRow && Boolean(metaLine);
-  const topY = bothRows ? centerY - mFs * 0.68 : centerY;
-  const botY = bothRows ? centerY + mFs * 0.72 : centerY;
+  const mFs = mainFsBase * scale;
+  const sFs = metaFsBase * scale;
+  const lH = logoHBase * scale;
+
+  // Measure true visual heights so the whole 1- or 2-row block sits dead-center vertically
+  ctx.font = `600 ${Math.round(mFs)}px ${fontFamily}`;
+  const topTextH = topText ? measureInkBox(ctx, topText).height : 0;
+  const topRowH = showTopRow ? Math.max(topTextH, hasLogo ? lH : 0) : 0;
+  ctx.font = `400 ${Math.round(sFs)}px ${fontFamily}`;
+  const botRowH = metaLine ? measureInkBox(ctx, metaLine).height : 0;
+  const rowGap = showTopRow && metaLine ? Math.max(4, mFs * 0.56) : 0;
+  const totalBlockH = topRowH + rowGap + botRowH;
+
+  const idealTop = y + (h - totalBlockH) / 2;
+  const maxTop = y + h - bottomSafePx - totalBlockH;
+  const blockTop = Math.max(y + 2, Math.min(idealTop, maxTop));
+  const topY = blockTop + topRowH / 2;
+  const botY = blockTop + topRowH + rowGap + botRowH / 2;
 
   if (showTopRow) {
     if (hasLogo && topText) {
@@ -842,9 +889,8 @@ function drawGalleryBar(
       if (caption.brand === 'custom' && customLogoImg) {
         ctx.drawImage(customLogoImg, startX, topY - lH / 2, lw, lH);
       } else if (caption.brand === 'custom' && caption.customBrandLabel) {
-        ctx.textAlign = 'left';
         ctx.fillStyle = ink.primary;
-        ctx.fillText(caption.customBrandLabel, startX, topY);
+        drawInkCenteredText(ctx, caption.customBrandLabel, startX, topY, 0, 'left');
       } else if (caption.brand !== 'none' && caption.brand !== 'custom') {
         drawBrandMark(ctx, {
           brand: caption.brand,
@@ -864,10 +910,9 @@ function drawGalleryBar(
       ctx.arc(startX + lw + gap / 2, topY, Math.max(1.2, mFs * 0.08), 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.textAlign = 'left';
       ctx.font = `600 ${Math.round(mFs)}px ${fontFamily}`;
       ctx.fillStyle = ink.primary;
-      ctx.fillText(topText, startX + lw + gap, topY);
+      drawInkCenteredText(ctx, topText, startX + lw + gap, topY, 0, 'left');
     } else if (hasLogo) {
       if (caption.brand === 'custom' && customLogoImg) {
         const lw = (customLogoImg.naturalWidth / Math.max(1, customLogoImg.naturalHeight)) * lH;
@@ -875,7 +920,7 @@ function drawGalleryBar(
       } else if (caption.brand === 'custom' && caption.customBrandLabel) {
         ctx.font = `700 ${Math.round(mFs)}px ${fontFamily}`;
         ctx.fillStyle = ink.primary;
-        ctx.fillText(caption.customBrandLabel, cx, topY);
+        drawInkCenteredText(ctx, caption.customBrandLabel, cx, topY, 0, 'center');
       } else if (caption.brand !== 'none' && caption.brand !== 'custom') {
         drawBrandMark(ctx, {
           brand: caption.brand,
@@ -889,18 +934,16 @@ function drawGalleryBar(
         });
       }
     } else if (topText) {
-      ctx.textAlign = 'center';
       ctx.font = `600 ${Math.round(mFs)}px ${fontFamily}`;
       ctx.fillStyle = ink.primary;
-      ctx.fillText(topText, cx, topY);
+      drawInkCenteredText(ctx, topText, cx, topY, 0, 'center');
     }
   }
 
   if (metaLine) {
-    ctx.textAlign = 'center';
     ctx.font = `400 ${Math.round(sFs)}px ${fontFamily}`;
     ctx.fillStyle = ink.secondary;
-    ctx.fillText(metaLine, cx, botY);
+    drawInkCenteredText(ctx, metaLine, cx, botY, sFs * 0.02, 'center');
   }
 
   ctx.restore();
@@ -924,8 +967,7 @@ function drawPolaroidBar(
 
   const titleFsBase = Math.min(h * 0.22, shortSide * 0.030) * tScale;
   const subFsBase = Math.min(h * 0.135, shortSide * 0.0185) * tScale;
-  const logoH = Math.min(h * 0.135, shortSide * 0.019) * lScale;
-  const centerY = Math.min(y + h - bottomSafePx - titleFsBase * 1.4, y + h * 0.44);
+  const logoH = Math.min(h * 0.13, shortSide * 0.0185) * lScale;
 
   // Prefer user title; fallback to camera model when title enabled and empty
   const displayTitle = caption.title || (settings.showModel ? caption.model : '');
@@ -933,17 +975,14 @@ function drawPolaroidBar(
   if (caption.title && caption.model) subParts.push(caption.model);
   if (caption.paramsInline) subParts.push(caption.paramsInline);
   if (caption.date) subParts.push(caption.date);
-  const subText = subParts.join('  ·  ');
+  const subText = subParts.join(' · ');
 
   ctx.save();
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'center';
-
   let scale = 1;
   ctx.font = `500 ${Math.round(titleFsBase)}px ${fontFamily}`;
   const tw = displayTitle ? ctx.measureText(displayTitle).width : 0;
   ctx.font = `400 ${Math.round(subFsBase)}px ${fontFamily}`;
-  const sw = subText ? ctx.measureText(subText).width : 0;
+  const sw = subText ? measureTrackedText(ctx, subText, subFsBase * 0.02) : 0;
   const maxW = Math.max(tw, sw);
   if (maxW > w * 0.94 && maxW > 0) {
     scale = Math.max(0.55, (w * 0.94) / maxW);
@@ -951,36 +990,55 @@ function drawPolaroidBar(
 
   const tFs = titleFsBase * scale;
   const sFs = subFsBase * scale;
-
+  const hasTitle = Boolean(displayTitle);
   const hasSub = Boolean(subText);
   const hasLogo =
     (caption.brand !== 'none' && caption.brand !== 'custom') ||
     (caption.brand === 'custom' && (Boolean(customLogoImg) || Boolean(caption.customBrandLabel)));
+  const willShowLogo = hasLogo && h > shortSide * 0.14;
 
-  if (displayTitle) {
+  // Compute exact ink heights for ALL visible rows so the stack ALWAYS centers dead-on inside [y, y+h]
+  ctx.font = `500 ${Math.round(tFs)}px ${fontFamily}`;
+  const titleH = hasTitle ? measureInkBox(ctx, displayTitle).height : 0;
+  ctx.font = `400 ${Math.round(sFs)}px ${fontFamily}`;
+  const subH = hasSub ? measureInkBox(ctx, subText).height : 0;
+  const drawnLogoH = willShowLogo ? logoH * 0.85 : 0;
+
+  const gapTitleSub = hasTitle && hasSub ? Math.max(4, tFs * 0.42) : 0;
+  const gapBeforeLogo = (hasTitle || hasSub) && willShowLogo ? Math.max(8, tFs * 0.65) : 0;
+  const totalBlockH = titleH + gapTitleSub + subH + gapBeforeLogo + drawnLogoH;
+
+  const idealTop = y + (h - totalBlockH) / 2;
+  const maxTop = y + h - bottomSafePx - totalBlockH;
+  const blockTop = Math.max(y + 2, Math.min(idealTop, maxTop));
+
+  let cursorY = blockTop;
+
+  if (hasTitle) {
     ctx.font = `500 ${Math.round(tFs)}px ${fontFamily}`;
     ctx.fillStyle = ink.primary;
-    ctx.fillText(displayTitle, cx, hasSub ? centerY - tFs * 0.55 : centerY);
+    drawInkCenteredText(ctx, displayTitle, cx, cursorY + titleH / 2, tFs * 0.015, 'center');
+    cursorY += titleH + gapTitleSub;
   }
 
   if (hasSub) {
     ctx.font = `400 ${Math.round(sFs)}px ${fontFamily}`;
     ctx.fillStyle = ink.muted;
-    ctx.fillText(subText, cx, displayTitle ? centerY + tFs * 0.58 : centerY);
+    drawInkCenteredText(ctx, subText, cx, cursorY + subH / 2, sFs * 0.02, 'center');
+    cursorY += subH + gapBeforeLogo;
   }
 
-  // Subtle bottom logo cleanly centered inside the lower polaroid band (respecting print safe zone)
-  if (hasLogo && h > shortSide * 0.115) {
-    const logoY = Math.min(y + h - bottomSafePx - logoH * 0.7, y + h * 0.77);
+  if (willShowLogo) {
+    const logoCenterY = cursorY + drawnLogoH / 2;
     if (caption.brand === 'custom' && customLogoImg) {
-      const lw = (customLogoImg.naturalWidth / Math.max(1, customLogoImg.naturalHeight)) * logoH;
+      const lw = (customLogoImg.naturalWidth / Math.max(1, customLogoImg.naturalHeight)) * drawnLogoH;
       ctx.globalAlpha = 0.72;
-      ctx.drawImage(customLogoImg, cx - lw / 2, logoY - logoH / 2, lw, logoH);
+      ctx.drawImage(customLogoImg, cx - lw / 2, logoCenterY - drawnLogoH / 2, lw, drawnLogoH);
     } else if (caption.brand === 'custom' && caption.customBrandLabel) {
       ctx.globalAlpha = 0.65;
-      ctx.font = `600 ${Math.round(logoH * 0.82)}px ${fontFamily}`;
+      ctx.font = `600 ${Math.round(drawnLogoH * 0.92)}px ${fontFamily}`;
       ctx.fillStyle = ink.muted;
-      ctx.fillText(caption.customBrandLabel, cx, logoY);
+      drawInkCenteredText(ctx, caption.customBrandLabel, cx, logoCenterY, 0.4, 'center');
     } else if (caption.brand !== 'none' && caption.brand !== 'custom') {
       ctx.globalAlpha = 0.72;
       drawBrandMark(ctx, {
@@ -988,9 +1046,9 @@ function drawPolaroidBar(
         primaryColor: ink.primary,
         accentColor: settings.accentColor,
         showAccent: settings.showAccent,
-        height: logoH * 0.85,
+        height: drawnLogoH,
         x: cx,
-        centerY: logoY,
+        centerY: logoCenterY,
         align: 'center',
       });
     }

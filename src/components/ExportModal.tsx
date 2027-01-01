@@ -43,7 +43,6 @@ interface ExportModalProps {
 const DEFAULT_PRINT_OPTS: DirectPrintOptions = {
   scope: 'current',
   paperLayout: 'exact',
-  dpi: 300,
   autoRotateToMatch: true,
   showCutMarks: true,
   sheetGapMm: 4,
@@ -105,7 +104,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         kind: 'export',
         options: {
           mode: 'print',
-          printDpi: printOpts.dpi,
+          printDpi: 'original',
           digitalLongEdge: 'original',
           format: 'image/png',
           quality: 1,
@@ -115,6 +114,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       return Array.from({ length: copies }, () => ({
         wMm: l.paperWmm,
         hMm: l.paperHmm,
+        effectiveDpi: l.effectiveDpi,
+        canvasW: l.canvasW,
+        canvasH: l.canvasH,
         paperLabel: getPaperLabel(eff),
       }));
     });
@@ -126,8 +128,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         sheetCount,
         detail: `A4（210 × 297 mm）拼版 · 共需 ${sheetCount} 张 A4 纸排入 ${expandedCount} 张照片`,
         sub: printOpts.showCutMarks
-          ? `已保留 ≥${A4_SAFE_MARGIN_MM}mm 打印机边距，并生成 ${printOpts.sheetGapMm}mm 间距与虚线裁切角标`
-          : `已保留 ≥${A4_SAFE_MARGIN_MM}mm 打印机边距，间距 ${printOpts.sheetGapMm}mm`,
+          ? `无损 PNG 拼版 · 保留 ≥${A4_SAFE_MARGIN_MM}mm 边距与 ${printOpts.sheetGapMm}mm 裁切角标`
+          : `无损 PNG 拼版 · 保留 ≥${A4_SAFE_MARGIN_MM}mm 边距，间距 ${printOpts.sheetGapMm}mm`,
       };
     }
 
@@ -141,7 +143,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       detail: hasMixedSizes
         ? `混合相纸规格直打 · 共 ${expandedCount} 页`
         : `${first.paperLabel}（${Math.round(first.wMm)} × ${Math.round(first.hMm)} mm）直打 · 共 ${expandedCount} 页`,
-      sub: `${printOpts.dpi} DPI 无损渲染${
+      sub: `原图无损高像素 PNG（约 ${first.effectiveDpi} DPI）${
         printOpts.autoRotateToMatch && expandedCount > 1 ? ' · 已自动旋转统一进纸方向' : ''
       }`,
     };
@@ -449,7 +451,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 </div>
               </div>
 
-              <div className="field-grid">
+              {printOpts.paperLayout === 'exact' ? (
                 <div className="field-item">
                   <label>每张打印份数</label>
                   <input
@@ -466,25 +468,24 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     }
                   />
                 </div>
-                {printOpts.paperLayout === 'exact' ? (
+              ) : (
+                <div className="field-grid">
                   <div className="field-item">
-                    <label>渲染精度</label>
-                    <div className="segmented">
-                      <button
-                        className={`seg-btn ${printOpts.dpi === 300 ? 'active' : ''}`}
-                        onClick={() => setPrintOpts((p) => ({ ...p, dpi: 300 }))}
-                      >
-                        300 DPI
-                      </button>
-                      <button
-                        className={`seg-btn ${printOpts.dpi === 600 ? 'active' : ''}`}
-                        onClick={() => setPrintOpts((p) => ({ ...p, dpi: 600 }))}
-                      >
-                        600 DPI
-                      </button>
-                    </div>
+                    <label>每张打印份数</label>
+                    <input
+                      className="input"
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={printOpts.copies}
+                      onChange={(e) =>
+                        setPrintOpts((p) => ({
+                          ...p,
+                          copies: Math.max(1, Math.min(20, Number(e.target.value) || 1)),
+                        }))
+                      }
+                    />
                   </div>
-                ) : (
                   <div className="field-item">
                     <label>拼版间距 (mm)</label>
                     <input
@@ -502,8 +503,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                       }
                     />
                   </div>
-                )}
-              </div>
+                </div>
+              )}
 
               {printOpts.paperLayout === 'exact' ? (
                 <div className="switch-row">

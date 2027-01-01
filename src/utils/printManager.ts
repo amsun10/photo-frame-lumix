@@ -6,7 +6,6 @@ import { computeFrameLayout } from './layoutEngine';
 export interface DirectPrintOptions {
   scope: 'current' | 'all';
   paperLayout: 'exact' | 'a4-pack';
-  dpi: 300 | 600;
   /** In 'exact' mode, rotate photos so the whole batch uses one consistent feed orientation */
   autoRotateToMatch: boolean;
   /** In 'a4-pack' mode, draw subtle corner crop ticks around each photo for easy trimming */
@@ -151,13 +150,13 @@ function rotateCanvas90CW(src: HTMLCanvasElement): HTMLCanvasElement {
 function renderFramedCanvas(
   photo: PhotoItem,
   settings: FrameSettings,
-  dpi: number
-): { canvas: HTMLCanvasElement; wMm: number; hMm: number } {
+  printDpi: 300 | 600 | 'original'
+): { canvas: HTMLCanvasElement; wMm: number; hMm: number; effectiveDpi: number } {
   const layout = computeFrameLayout(photo.naturalWidth, photo.naturalHeight, settings, photo.crop, {
     kind: 'export',
     options: {
       mode: 'print',
-      printDpi: dpi === 600 ? 600 : 300,
+      printDpi,
       digitalLongEdge: 'original',
       format: 'image/png',
       quality: 1,
@@ -178,6 +177,7 @@ function renderFramedCanvas(
     canvas,
     wMm: layout.paperWmm,
     hMm: layout.paperHmm,
+    effectiveDpi: layout.effectiveDpi,
   };
 }
 
@@ -414,7 +414,7 @@ export async function printPhotosDirectly(
         kind: 'export',
         options: {
           mode: 'print',
-          printDpi: opts.dpi,
+          printDpi: 'original',
           digitalLongEdge: 'original',
           format: 'image/png',
           quality: 1,
@@ -428,7 +428,7 @@ export async function printPhotosDirectly(
       const p = expanded[i];
       onProgress?.(i, expanded.length, `渲染第 ${i + 1} / ${expanded.length} 张`);
       const eff = resolveEffectiveSettings(globalSettings, p);
-      let { canvas, wMm, hMm } = renderFramedCanvas(p, eff, opts.dpi);
+      let { canvas, wMm, hMm } = renderFramedCanvas(p, eff, 'original');
 
       const isLand = wMm >= hMm;
       if (opts.autoRotateToMatch && isLand !== refIsLandscape) {

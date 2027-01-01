@@ -902,7 +902,7 @@ function drawGalleryBar(
   const topRowH = showTopRow ? Math.max(topTextH, hasLogo ? lH : 0) : 0;
   ctx.font = `400 ${Math.round(sFs)}px ${fontFamily}`;
   const botRowH = metaLine ? measureInkBox(ctx, metaLine).height : 0;
-  const rowGap = showTopRow && metaLine ? Math.max(4, mFs * 0.56) : 0;
+  const rowGap = showTopRow && metaLine ? Math.max(5, mFs * 0.62) : 0;
   const totalBlockH = topRowH + rowGap + botRowH;
 
   const idealTop = y + (h - totalBlockH) / 2;
@@ -1017,10 +1017,15 @@ function drawPolaroidBar(
   if (caption.date) subParts.push(caption.date);
   const subText = subParts.join(' · ');
 
+  const hasCjkTitle = /[\u4e00-\u9fff]/.test(displayTitle);
+  const titleTrackRatio = hasCjkTitle ? (displayTitle.length <= 8 ? 0.18 : 0.08) : 0.05;
+
   ctx.save();
   let scale = 1;
   ctx.font = `500 ${Math.round(titleFsBase)}px ${fontFamily}`;
-  const tw = displayTitle ? ctx.measureText(displayTitle).width : 0;
+  const tw = displayTitle
+    ? measureTrackedText(ctx, displayTitle, titleFsBase * titleTrackRatio)
+    : 0;
   ctx.font = `400 ${Math.round(subFsBase)}px ${fontFamily}`;
   const sw = subText ? measureTrackedText(ctx, subText, subFsBase * 0.02) : 0;
   const maxW = Math.max(tw, sw);
@@ -1044,8 +1049,8 @@ function drawPolaroidBar(
   const subH = hasSub ? measureInkBox(ctx, subText).height : 0;
   const drawnLogoH = willShowLogo ? logoH * 0.85 : 0;
 
-  const gapTitleSub = hasTitle && hasSub ? Math.max(4, tFs * 0.42) : 0;
-  const gapBeforeLogo = (hasTitle || hasSub) && willShowLogo ? Math.max(8, tFs * 0.65) : 0;
+  const gapTitleSub = hasTitle && hasSub ? Math.max(6, tFs * 0.62) : 0;
+  const gapBeforeLogo = (hasTitle || hasSub) && willShowLogo ? Math.max(9, tFs * 0.72) : 0;
   const totalBlockH = titleH + gapTitleSub + subH + gapBeforeLogo + drawnLogoH;
 
   const idealTop = y + (h - totalBlockH) / 2;
@@ -1057,7 +1062,7 @@ function drawPolaroidBar(
   if (hasTitle) {
     ctx.font = `500 ${Math.round(tFs)}px ${fontFamily}`;
     ctx.fillStyle = ink.primary;
-    drawInkCenteredText(ctx, displayTitle, cx, cursorY + titleH / 2, tFs * 0.015, 'center');
+    drawInkCenteredText(ctx, displayTitle, cx, cursorY + titleH / 2, tFs * titleTrackRatio, 'center');
     cursorY += titleH + gapTitleSub;
   }
 

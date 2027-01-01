@@ -86,6 +86,12 @@ export const DEFAULT_SETTINGS: FrameSettings = {
   showTitle: true,
   textScale: 1.0,
   logoScale: 1.0,
+  filterId: 'none',
+  filterIntensity: 100,
+  filterGrain: 0,
+  filterVignette: 0,
+  customLutId: null,
+  customLutName: '',
 };
 
 export const FONT_STACKS = {

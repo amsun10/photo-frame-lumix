@@ -123,14 +123,20 @@ export function saveUserPresets(presets: SavedPreset[]): void {
 }
 
 export function createPresetSnapshot(name: string, settings: FrameSettings): SavedPreset {
-  const { customLogoDataUrl, ...rest } = settings;
+  const { customLogoDataUrl, customLutId: _omitLutId, customLutName: _omitLutName, ...rest } =
+    settings;
+  void _omitLutId;
+  void _omitLutName;
   // Avoid overflowing localStorage with huge uploaded image data URLs
   const safeLogo =
     customLogoDataUrl && customLogoDataUrl.length < 180_000 ? customLogoDataUrl : undefined;
+  const safeFilterId = rest.filterId === 'cube' ? 'none' : rest.filterId;
   return {
     id: `user-${Date.now().toString(36)}`,
     name: name.trim(),
     createdAt: Date.now(),
-    settings: safeLogo ? { ...rest, customLogoDataUrl: safeLogo } : rest,
+    settings: safeLogo
+      ? { ...rest, filterId: safeFilterId, customLogoDataUrl: safeLogo }
+      : { ...rest, filterId: safeFilterId },
   };
 }

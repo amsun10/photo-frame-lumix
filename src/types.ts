@@ -12,6 +12,8 @@ export type BackdropId = 'dark' | 'gray' | 'light';
 
 export type FontStyleId = 'sans' | 'condensed' | 'serif' | 'mono';
 
+export type FilterId = 'none' | 'sx70' | 'p600' | 'instax' | 'fp100c' | 'bw' | 'cube';
+
 export type BrandLogoId =
   | 'auto'
   | 'lumix'
@@ -120,6 +122,18 @@ export interface FrameSettings {
   showTitle: boolean;
   /** Text scale multiplier (0.7 - 1.4) */
   textScale: number;
+  /** Photo filter / film emulation settings (applied only to photo pixels, never frame/text) */
+  filterId: FilterId;
+  /** 0 - 100 */
+  filterIntensity: number;
+  /** 0 - 100 organic film grain */
+  filterGrain: number;
+  /** 0 - 100 soft optical corner vignette */
+  filterVignette: number;
+  /** Active imported .cube LUT identifier stored in memory registry */
+  customLutId: string | null;
+  /** Display name of imported .cube LUT */
+  customLutName: string;
   /** Logo scale multiplier (0.7 - 1.4) */
   logoScale: number;
 }

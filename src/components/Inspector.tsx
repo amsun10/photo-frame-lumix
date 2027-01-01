@@ -1,10 +1,11 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookmarkPlus,
   LayoutGrid,
   Palette,
   RotateCcw,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
   Upload,
   X,
@@ -18,6 +19,7 @@ import {
 import type {
   BrandLogoId,
   CropState,
+  FilterId,
   FontStyleId,
   FrameSettings,
   OverlayStyleId,
@@ -27,9 +29,17 @@ import type {
   TemplateId,
 } from '../types';
 import { BRAND_OPTIONS } from '../utils/brandMarks';
+import {
+  FILTER_PRESETS,
+  generateFilterThumbnails,
+  getCubeLut,
+  parseCubeLut,
+  registerCubeLut,
+  removeCubeLut,
+} from '../utils/filterEngine';
 import { BUILTIN_PRESETS } from '../utils/presetStorage';
 
-type InspectorTab = 'layout' | 'style' | 'caption';
+type InspectorTab = 'layout' | 'filter' | 'style' | 'caption';
 
 interface InspectorProps {
   open: boolean;
@@ -165,7 +175,68 @@ export const Inspector: React.FC<InspectorProps> = ({
 }) => {
   const [tab, setTab] = useState<InspectorTab>('layout');
   const [presetName, setPresetName] = useState('');
+  const [filterThumbs, setFilterThumbs] = useState<Record<string, string>>({});
+  const [lutError, setLutError] = useState<string | null>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
+  const lutInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (tab !== 'filter' || !photo) return;
+    const thumbs = generateFilterThumbnails(photo.image, effectiveSettings.customLutId, 136);
+    setFilterThumbs(thumbs);
+  }, [tab, photo, effectiveSettings.customLutId]);
+
+  const activeCubeLut = useMemo(
+    () => getCubeLut(effectiveSettings.customLutId),
+    [effectiveSettings.customLutId]
+  );
+
+  const handleSelectFilterPreset = (id: FilterId) => {
+    if (id === 'cube') {
+      onPatchSettings({ filterId: 'cube', filterIntensity: 100 });
+      return;
+    }
+    const meta = FILTER_PRESETS.find((f) => f.id === id);
+    if (!meta) return;
+    onPatchSettings({
+      filterId: id,
+      filterIntensity: id === 'none' ? 100 : 100,
+      filterGrain: meta.defaultGrain,
+      filterVignette: meta.defaultVignette,
+    });
+  };
+
+  const handleCubeUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setLutError(null);
+    try {
+      const text = await file.text();
+      const lut = parseCubeLut(text, file.name);
+      if (effectiveSettings.customLutId) {
+        removeCubeLut(effectiveSettings.customLutId);
+      }
+      registerCubeLut(lut);
+      onPatchSettings({
+        filterId: 'cube',
+        customLutId: lut.id,
+        customLutName: lut.title || file.name,
+        filterIntensity: 100,
+      });
+    } catch (err) {
+      setLutError(err instanceof Error ? err.message : '无法解析 .cube 文件');
+    }
+  };
+
+  const handleRemoveCube = () => {
+    removeCubeLut(effectiveSettings.customLutId);
+    onPatchSettings({
+      filterId: effectiveSettings.filterId === 'cube' ? 'none' : effectiveSettings.filterId,
+      customLutId: null,
+      customLutName: '',
+    });
+  };
 
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -226,27 +297,34 @@ export const Inspector: React.FC<InspectorProps> = ({
       </div>
 
       {/* Tabs */}
-      <div className="inspector-tabs">
+      <div className="inspector-tabs inspector-tabs-4">
         <button
           className={`tab-btn ${tab === 'layout' ? 'active' : ''}`}
           onClick={() => setTab('layout')}
         >
-          <LayoutGrid size={14} />
-          相纸排版
+          <LayoutGrid size={13} />
+          排版
+        </button>
+        <button
+          className={`tab-btn ${tab === 'filter' ? 'active' : ''}`}
+          onClick={() => setTab('filter')}
+        >
+          <Sparkles size={13} />
+          滤镜
         </button>
         <button
           className={`tab-btn ${tab === 'style' ? 'active' : ''}`}
           onClick={() => setTab('style')}
         >
-          <Palette size={14} />
-          样式预设
+          <Palette size={13} />
+          样式
         </button>
         <button
           className={`tab-btn ${tab === 'caption' ? 'active' : ''}`}
           onClick={() => setTab('caption')}
         >
-          <SlidersHorizontal size={14} />
-          参数徽标
+          <SlidersHorizontal size={13} />
+          参数
         </button>
       </div>
 
@@ -483,6 +561,167 @@ export const Inspector: React.FC<InspectorProps> = ({
                   onChange={(e) => onPatchSettings({ safeMarginMm: Number(e.target.value) })}
                 />
               </div>
+            </section>
+          </>
+        )}
+
+        {tab === 'filter' && (
+          <>
+            {s.template === 'polaroid' && (
+              <div className="polaroid-filter-banner">
+                <Sparkles size={13} />
+                <span>已选「拍立得宽底」，推荐搭配 SX-70 / 600 / Instax 胶片滤镜</span>
+              </div>
+            )}
+
+            <section className="section">
+              <div className="section-header">
+                <span className="section-title">拍立得与胶片滤镜</span>
+                {(s.filterId !== 'none' || s.filterGrain > 0 || s.filterVignette > 0) && (
+                  <button
+                    className="btn btn-sm btn-ghost"
+                    onClick={() =>
+                      onPatchSettings({
+                        filterId: 'none',
+                        filterIntensity: 100,
+                        filterGrain: 0,
+                        filterVignette: 0,
+                      })
+                    }
+                  >
+                    <RotateCcw size={11} />
+                    还原原片
+                  </button>
+                )}
+              </div>
+
+              <div className="filter-grid">
+                {FILTER_PRESETS.map((fp) => {
+                  const thumb = filterThumbs[fp.id];
+                  const isActive = s.filterId === fp.id;
+                  return (
+                    <button
+                      key={fp.id}
+                      className={`filter-card ${isActive ? 'active' : ''}`}
+                      onClick={() => handleSelectFilterPreset(fp.id)}
+                    >
+                      <div
+                        className="filter-thumb"
+                        style={thumb ? undefined : { background: fp.swatch }}
+                      >
+                        {thumb && <img src={thumb} alt={fp.name} />}
+                      </div>
+                      <div className="filter-name">{fp.name}</div>
+                      <div className="filter-desc">{fp.desc}</div>
+                    </button>
+                  );
+                })}
+
+                {activeCubeLut && (
+                  <button
+                    className={`filter-card ${s.filterId === 'cube' ? 'active' : ''}`}
+                    onClick={() => handleSelectFilterPreset('cube')}
+                  >
+                    <div
+                      className="filter-thumb"
+                      style={
+                        filterThumbs.cube
+                          ? undefined
+                          : { background: 'linear-gradient(135deg, #2b2d42, #d9382e)' }
+                      }
+                    >
+                      {filterThumbs.cube && <img src={filterThumbs.cube} alt={activeCubeLut.title} />}
+                    </div>
+                    <div className="filter-name">自定义 LUT</div>
+                    <div className="filter-desc">{activeCubeLut.title}</div>
+                  </button>
+                )}
+              </div>
+            </section>
+
+            <section className="section">
+              <div className="section-header">
+                <span className="section-title">微调（仅作用于画面，不影响白边文字）</span>
+              </div>
+
+              <div className="control-row">
+                <div className="control-label-row">
+                  <span>滤镜强度</span>
+                  <span className="control-value">{s.filterIntensity}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={1}
+                  disabled={s.filterId === 'none'}
+                  value={s.filterIntensity}
+                  onChange={(e) => onPatchSettings({ filterIntensity: Number(e.target.value) })}
+                />
+              </div>
+
+              <div className="control-row">
+                <div className="control-label-row">
+                  <span>胶片颗粒</span>
+                  <span className="control-value">{s.filterGrain}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={s.filterGrain}
+                  onChange={(e) => onPatchSettings({ filterGrain: Number(e.target.value) })}
+                />
+              </div>
+
+              <div className="control-row">
+                <div className="control-label-row">
+                  <span>柔和暗角</span>
+                  <span className="control-value">{s.filterVignette}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={s.filterVignette}
+                  onChange={(e) => onPatchSettings({ filterVignette: Number(e.target.value) })}
+                />
+              </div>
+            </section>
+
+            <section className="section">
+              <div className="section-header">
+                <span className="section-title">导入 .cube 3D LUT</span>
+              </div>
+              <p className="filter-note">
+                兼容 Lumix 实时 LUT 与开源胶片 .cube 文件，全程浏览器本地运算、不上传。
+              </p>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  className="btn btn-sm"
+                  style={{ flex: 1 }}
+                  onClick={() => lutInputRef.current?.click()}
+                >
+                  <Upload size={13} />
+                  {activeCubeLut ? '更换 .cube 文件' : '选择 .cube 文件'}
+                </button>
+                {activeCubeLut && (
+                  <button className="btn btn-sm btn-ghost" onClick={handleRemoveCube}>
+                    <Trash2 size={12} />
+                    移除
+                  </button>
+                )}
+              </div>
+              {lutError && <div className="filter-error">{lutError}</div>}
+              <input
+                ref={lutInputRef}
+                type="file"
+                accept=".cube,text/plain"
+                hidden
+                onChange={(e) => void handleCubeUpload(e)}
+              />
             </section>
           </>
         )}

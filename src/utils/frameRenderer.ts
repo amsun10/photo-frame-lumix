@@ -3,6 +3,7 @@ import type { ComputedFrameLayout, FontStyleId, FrameSettings, PhotoItem } from 
 import { drawBrandMark, measureBrandMarkWidth, type ConcreteBrand } from './brandMarks';
 import { resolveInkPalette } from './color';
 import { formatAperture, formatFocalLength, formatIso, formatShutter } from './exifParser';
+import { applyPhotoFilterToCanvas, hasActiveFilter } from './filterEngine';
 
 const logoImageCache = new Map<string, HTMLImageElement>();
 
@@ -232,6 +233,8 @@ export function resolveCaption(photo: PhotoItem, settings: FrameSettings): Resol
 
 export interface RenderOptions {
   showGuides: boolean;
+  /** Skip photo filter/grain/vignette (used for press-and-hold Compare Original) */
+  bypassFilter?: boolean;
 }
 
 export function renderFramedPhoto(
@@ -264,21 +267,58 @@ export function renderFramedPhoto(
     ctx.restore();
   }
 
-  // 3. Draw photo clipped cleanly inside photoRect with high-quality resampling
+  // 3. Draw photo clipped cleanly inside photoRect with high-quality resampling + optional filter
   ctx.save();
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(
-    photo.image,
-    srcRect.x,
-    srcRect.y,
-    srcRect.w,
-    srcRect.h,
-    photoRect.x,
-    photoRect.y,
-    photoRect.w,
-    photoRect.h
-  );
+  const filterOpts = {
+    filterId: settings.filterId,
+    intensity: settings.filterIntensity,
+    grain: settings.filterGrain,
+    vignette: settings.filterVignette,
+    customLutId: settings.customLutId,
+  };
+  if (!options.bypassFilter && hasActiveFilter(filterOpts)) {
+    const offW = Math.max(1, Math.round(photoRect.w));
+    const offH = Math.max(1, Math.round(photoRect.h));
+    const off = document.createElement('canvas');
+    off.width = offW;
+    off.height = offH;
+    const octx = off.getContext('2d');
+    if (octx) {
+      octx.imageSmoothingEnabled = true;
+      octx.imageSmoothingQuality = 'high';
+      octx.drawImage(photo.image, srcRect.x, srcRect.y, srcRect.w, srcRect.h, 0, 0, offW, offH);
+      applyPhotoFilterToCanvas(off, filterOpts);
+      ctx.drawImage(off, photoRect.x, photoRect.y, photoRect.w, photoRect.h);
+      off.width = 0;
+      off.height = 0;
+    } else {
+      ctx.drawImage(
+        photo.image,
+        srcRect.x,
+        srcRect.y,
+        srcRect.w,
+        srcRect.h,
+        photoRect.x,
+        photoRect.y,
+        photoRect.w,
+        photoRect.h
+      );
+    }
+  } else {
+    ctx.drawImage(
+      photo.image,
+      srcRect.x,
+      srcRect.y,
+      srcRect.w,
+      srcRect.h,
+      photoRect.x,
+      photoRect.y,
+      photoRect.w,
+      photoRect.h
+    );
+  }
   ctx.restore();
 
   // 4. Optional crisp inner hairline around photo

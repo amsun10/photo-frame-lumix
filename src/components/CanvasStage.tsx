@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { FolderOpen, ImagePlus, Sparkles } from 'lucide-react';
+import { Eye, FolderOpen, ImagePlus, Sparkles } from 'lucide-react';
 import { formatRatioName, getPaperLabel } from '../constants/papers';
 import type { BackdropId, CropState, FrameSettings, PhotoItem } from '../types';
+import { hasActiveFilter } from '../utils/filterEngine';
 import { ensureFontsLoaded, preloadCustomLogo, renderFramedPhoto } from '../utils/frameRenderer';
 import { computeFrameLayout } from '../utils/layoutEngine';
 
@@ -26,6 +27,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [boxSize, setBoxSize] = useState({ w: 800, h: 600 });
   const [logoReadyTick, setLogoReadyTick] = useState(0);
+  const [comparingOriginal, setComparingOriginal] = useState(false);
 
   const dragRef = useRef<{
     startX: number;
@@ -89,6 +91,24 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     });
   }, [photo, settings]);
 
+  const filterActive = useMemo(
+    () =>
+      hasActiveFilter({
+        filterId: settings.filterId,
+        intensity: settings.filterIntensity,
+        grain: settings.filterGrain,
+        vignette: settings.filterVignette,
+        customLutId: settings.customLutId,
+      }),
+    [
+      settings.filterId,
+      settings.filterIntensity,
+      settings.filterGrain,
+      settings.filterVignette,
+      settings.customLutId,
+    ]
+  );
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !photo || !previewLayout) return;
@@ -98,8 +118,9 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     if (!ctx) return;
     renderFramedPhoto(ctx, photo, settings, previewLayout, {
       showGuides: settings.showSafeMarginGuide,
+      bypassFilter: comparingOriginal,
     });
-  }, [photo, settings, previewLayout, logoReadyTick]);
+  }, [photo, settings, previewLayout, logoReadyTick, comparingOriginal]);
 
   // Fit CSS dimensions tightly inside viewport without distorting aspect ratio
   const displayStyle = useMemo(() => {
@@ -182,6 +203,20 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
               onWheel={handleWheel}
               title={canPan ? '拖动微调构图位置' : '无裁切完整适配'}
             />
+            {filterActive && (
+              <button
+                type="button"
+                className={`compare-pill ${comparingOriginal ? 'active' : ''}`}
+                onPointerDown={() => setComparingOriginal(true)}
+                onPointerUp={() => setComparingOriginal(false)}
+                onPointerLeave={() => setComparingOriginal(false)}
+                onPointerCancel={() => setComparingOriginal(false)}
+                title="按住临时查看未套用滤镜的原片"
+              >
+                <Eye size={13} />
+                {comparingOriginal ? '原片对比中' : '按住对比原片'}
+              </button>
+            )}
           </div>
         ) : (
           <div className="empty-stage">

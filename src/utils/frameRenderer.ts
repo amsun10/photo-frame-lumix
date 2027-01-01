@@ -1,6 +1,6 @@
 import { FONT_STACKS } from '../constants/papers';
 import type { ComputedFrameLayout, FrameSettings, PhotoItem } from '../types';
-import { drawBrandMark, type ConcreteBrand } from './brandMarks';
+import { drawBrandMark, measureBrandMarkWidth, type ConcreteBrand } from './brandMarks';
 import { resolveInkPalette } from './color';
 import { formatAperture, formatFocalLength, formatIso, formatShutter } from './exifParser';
 
@@ -170,15 +170,16 @@ export function renderFramedPhoto(
       } else if (placement === 'side' && barRect.w > 8) {
         drawVerticalSideBar(ctx, caption, customLogoImg, settings, ink, fontFamily, barRect, shortSide);
       } else if (barRect.h > 8) {
-        drawClassicBar(ctx, caption, customLogoImg, settings, ink, fontFamily, barRect, shortSide, true);
+        drawClassicBar(ctx, caption, customLogoImg, settings, ink, fontFamily, barRect, shortSide, true, safeInsetPx);
       }
     } else if (barRect.h > 8) {
+      const printSafeBottom = layout.hasPaperSpec && settings.enforceSafeMargin ? safeInsetPx : 0;
       if (settings.template === 'classic') {
-        drawClassicBar(ctx, caption, customLogoImg, settings, ink, fontFamily, barRect, shortSide);
+        drawClassicBar(ctx, caption, customLogoImg, settings, ink, fontFamily, barRect, shortSide, false, printSafeBottom);
       } else if (settings.template === 'gallery') {
-        drawGalleryBar(ctx, caption, customLogoImg, settings, ink, fontFamily, barRect, shortSide);
+        drawGalleryBar(ctx, caption, customLogoImg, settings, ink, fontFamily, barRect, shortSide, printSafeBottom);
       } else if (settings.template === 'polaroid') {
-        drawPolaroidBar(ctx, caption, customLogoImg, settings, ink, fontFamily, barRect, shortSide);
+        drawPolaroidBar(ctx, caption, customLogoImg, settings, ink, fontFamily, barRect, shortSide, printSafeBottom);
       }
     }
   }
@@ -409,17 +410,21 @@ function drawClassicBar(
   fontFamily: string,
   barRect: { x: number; y: number; w: number; h: number },
   shortSide: number,
-  forceSingleLine = false
+  forceSingleLine = false,
+  bottomSafePx = 0
 ): void {
   const { x, y, w, h } = barRect;
-  const centerY = y + h * (forceSingleLine ? 0.50 : 0.52);
   const tScale = Math.max(0.7, Math.min(1.4, settings.textScale));
   const lScale = Math.max(0.7, Math.min(1.4, settings.logoScale));
   const compact = forceSingleLine || h < shortSide * 0.072;
 
-  const primaryFsBase = (compact ? Math.min(h * 0.40, shortSide * 0.0225) : Math.min(h * 0.255, shortSide * 0.0255)) * tScale;
+  const primaryFsBase = (compact ? Math.min(h * 0.36, shortSide * 0.0225) : Math.min(h * 0.255, shortSide * 0.0255)) * tScale;
   const secondaryFsBase = primaryFsBase * 0.80;
-  const logoHBase = (compact ? Math.min(h * 0.40, shortSide * 0.0225) : Math.min(h * 0.30, shortSide * 0.029)) * lScale;
+  const logoHBase = (compact ? Math.min(h * 0.36, shortSide * 0.0225) : Math.min(h * 0.29, shortSide * 0.0285)) * lScale;
+  // Optical vertical center inside the full visible white band [photoBottom, paperBottom],
+  // clamped cleanly so text never enters the physical guillotine safe zone.
+  const minSafeHalf = compact ? primaryFsBase * 0.65 : primaryFsBase * 1.15;
+  const centerY = Math.min(y + h - bottomSafePx - minSafeHalf, y + h * 0.50);
 
   const leftSingleText = [caption.model, caption.lens].filter(Boolean).join('  ·  ');
   const rightSingleText = [caption.paramsInline, caption.date].filter(Boolean).join('   ');
@@ -443,7 +448,7 @@ function drawClassicBar(
       ctx.font = `700 ${Math.round(pFs * 1.05)}px ${fontFamily}`;
       logoW = ctx.measureText(caption.customBrandLabel).width;
     } else if (caption.brand !== 'none' && caption.brand !== 'custom') {
-      logoW = estimateBrandWidth(caption.brand, lH);
+      logoW = measureBrandMarkWidth(ctx, caption.brand, lH, settings.showAccent);
     }
 
     let leftTextW = 0;
@@ -608,17 +613,19 @@ function drawGalleryBar(
   ink: ReturnType<typeof resolveInkPalette>,
   fontFamily: string,
   barRect: { x: number; y: number; w: number; h: number },
-  shortSide: number
+  shortSide: number,
+  bottomSafePx = 0
 ): void {
   const { x, y, w, h } = barRect;
   const cx = x + w / 2;
-  const centerY = y + h * 0.52;
   const tScale = Math.max(0.7, Math.min(1.4, settings.textScale));
   const lScale = Math.max(0.7, Math.min(1.4, settings.logoScale));
 
   const mainFs = Math.min(h * 0.24, shortSide * 0.0235) * tScale;
   const metaFs = mainFs * 0.78;
-  const logoH = Math.min(h * 0.23, shortSide * 0.022) * lScale;
+  const logoH = Math.min(h * 0.22, shortSide * 0.022) * lScale;
+  // Dead-center vertically inside the full visible white band [photoBottom, paperBottom]
+  const centerY = Math.min(y + h - bottomSafePx - mainFs * 1.15, y + h * 0.50);
 
   const metaParts: string[] = [...caption.paramsList];
   if (caption.date) metaParts.push(caption.date);
@@ -666,7 +673,7 @@ function drawGalleryBar(
           : caption.brand === 'custom' && caption.customBrandLabel
             ? ctx.measureText(caption.customBrandLabel).width
             : caption.brand !== 'none' && caption.brand !== 'custom'
-              ? estimateBrandWidth(caption.brand, lH)
+              ? measureBrandMarkWidth(ctx, caption.brand, lH, settings.showAccent)
               : 0;
       const gap = mFs * 0.85;
       const startX = cx - (lw + gap + tw) / 2;
@@ -746,17 +753,18 @@ function drawPolaroidBar(
   ink: ReturnType<typeof resolveInkPalette>,
   fontFamily: string,
   barRect: { x: number; y: number; w: number; h: number },
-  shortSide: number
+  shortSide: number,
+  bottomSafePx = 0
 ): void {
   const { x, y, w, h } = barRect;
   const cx = x + w / 2;
-  const centerY = y + h * 0.48;
   const tScale = Math.max(0.7, Math.min(1.4, settings.textScale));
   const lScale = Math.max(0.7, Math.min(1.4, settings.logoScale));
 
-  const titleFsBase = Math.min(h * 0.24, shortSide * 0.032) * tScale;
-  const subFsBase = Math.min(h * 0.145, shortSide * 0.019) * tScale;
-  const logoH = Math.min(h * 0.15, shortSide * 0.020) * lScale;
+  const titleFsBase = Math.min(h * 0.22, shortSide * 0.030) * tScale;
+  const subFsBase = Math.min(h * 0.135, shortSide * 0.0185) * tScale;
+  const logoH = Math.min(h * 0.135, shortSide * 0.019) * lScale;
+  const centerY = Math.min(y + h - bottomSafePx - titleFsBase * 1.4, y + h * 0.44);
 
   // Prefer user title; fallback to camera model when title enabled and empty
   const displayTitle = caption.title || (settings.showModel ? caption.model : '');
@@ -800,9 +808,9 @@ function drawPolaroidBar(
     ctx.fillText(subText, cx, displayTitle ? centerY + tFs * 0.58 : centerY);
   }
 
-  // Subtle corner logo at bottom-right if enabled & there is vertical room
-  if (hasLogo && h > shortSide * 0.11) {
-    const logoY = y + h * 0.80;
+  // Subtle bottom logo cleanly centered inside the lower polaroid band (respecting print safe zone)
+  if (hasLogo && h > shortSide * 0.115) {
+    const logoY = Math.min(y + h - bottomSafePx - logoH * 0.7, y + h * 0.77);
     if (caption.brand === 'custom' && customLogoImg) {
       const lw = (customLogoImg.naturalWidth / Math.max(1, customLogoImg.naturalHeight)) * logoH;
       ctx.globalAlpha = 0.72;
@@ -828,23 +836,6 @@ function drawPolaroidBar(
   }
 
   ctx.restore();
-}
-
-function estimateBrandWidth(brand: ConcreteBrand, height: number): number {
-  const ratioMap: Record<ConcreteBrand, number> = {
-    lumix: 4.15,
-    panasonic: 4.85,
-    leica: 1.15,
-    sony: 3.65,
-    canon: 3.15,
-    nikon: 3.15,
-    fujifilm: 4.9,
-    om: 5.5,
-    olympus: 5.0,
-    hasselblad: 6.4,
-    ricoh: 4.0,
-  };
-  return height * (ratioMap[brand] ?? 4.0);
 }
 
 function roundRect(

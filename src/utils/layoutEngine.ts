@@ -128,18 +128,28 @@ export function computeFrameLayout(
   const availW = Math.max(40, canvasW - edgePad * 2);
   const availH = Math.max(40, canvasH - edgePad * 2);
 
-  // 3. Reserve bottom band height per template
+  // 3. Reserve total visible bottom band height (from photo bottom to paper bottom edge)
+  // Absorbs bottom outer padding instead of stacking on top of it, preventing bloated bottom slabs
+  // and keeping caption text dead-center in the visible white margin.
   const baseBarRatio =
     settings.template === 'matte'
       ? 0
       : settings.template === 'classic'
-        ? 0.115
+        ? 0.095
         : settings.template === 'gallery'
-          ? 0.105
-          : 0.175;
+          ? 0.092
+          : 0.165;
   const barScale = Math.max(0.5, Math.min(1.8, settings.barHeightScale));
-  const desiredBarH = settings.template === 'matte' ? 0 : shortSide * baseBarRatio * barScale;
-  const minBarReadableH = settings.template === 'matte' ? 0 : Math.max(desiredBarH * 0.65, shortSide * 0.068);
+  const rawDesiredBarH = settings.template === 'matte' ? 0 : shortSide * baseBarRatio * barScale;
+  const minTextClearance = settings.template === 'matte' ? 0 : shortSide * 0.046;
+  const desiredBarH =
+    settings.template === 'matte'
+      ? 0
+      : Math.max(rawDesiredBarH, enforcedSafe + minTextClearance);
+  const minBarReadableH =
+    settings.template === 'matte'
+      ? 0
+      : Math.max(enforcedSafe + shortSide * 0.042, shortSide * 0.068);
 
   // 4. Solve photoRect + barRect
   let photoRect: LayoutRect;
@@ -209,21 +219,20 @@ export function computeFrameLayout(
     barRect = { x: edgePad, y: canvasH - edgePad, w: availW, h: 0 };
   } else {
     if (settings.fitMode === 'cover') {
-      // Strictly equal top/left/right margins; bottom holds bar cleanly
-      const photoAreaH = Math.max(40, availH - desiredBarH);
+      // Strictly equal top/left/right margins; desiredBarH IS the full visible bottom band
+      const photoAreaH = Math.max(40, canvasH - edgePad - desiredBarH);
       photoRect = { x: edgePad, y: edgePad, w: availW, h: photoAreaH };
       barRect = {
         x: edgePad,
         y: edgePad + photoAreaH,
         w: availW,
-        h: desiredBarH,
+        h: canvasH - (edgePad + photoAreaH),
       };
     } else {
       // Smart Zero-Crop Containment:
       // First check if natural width-fit already leaves comfortable slack at the bottom!
-      // This shines when placing 3:2 landscape photos onto 4-inch or 5-inch paper.
       const naturalPh = availW / photoRatio;
-      const naturalBottomSlack = availH - naturalPh;
+      const naturalBottomBand = canvasH - edgePad - naturalPh;
 
       let pw: number;
       let ph: number;
@@ -231,8 +240,8 @@ export function computeFrameLayout(
       let py: number;
 
       if (
-        naturalBottomSlack >= minBarReadableH &&
-        naturalBottomSlack <= desiredBarH * 1.35 &&
+        naturalBottomBand >= minBarReadableH &&
+        naturalBottomBand <= desiredBarH * 1.45 &&
         settings.template !== 'polaroid'
       ) {
         // Perfect natural fit! Zero shrinking beyond side padding.
@@ -244,36 +253,31 @@ export function computeFrameLayout(
           x: px,
           y: py + ph,
           w: pw,
-          h: Math.max(0, canvasH - (py + ph) - enforcedSafe),
+          h: Math.max(0, canvasH - (py + ph)),
         };
       } else {
-        // Standard fit inside (availW, availH - desiredBarH)
-        const photoAreaH = Math.max(40, availH - desiredBarH);
+        // Standard fit inside (availW, canvasH - edgePad - desiredBarH)
+        const photoAreaH = Math.max(40, canvasH - edgePad - desiredBarH);
         const fit = fitContain(availW, photoAreaH, photoRatio);
         pw = fit.w;
         ph = fit.h;
         px = edgePad + (availW - pw) / 2;
 
         if (settings.template === 'polaroid') {
-          // Authentic asymmetric polaroid chin: top margin equals side margin (capped gently)
           const extraV = photoAreaH - ph;
           py = edgePad + (extraV > 0 ? extraV * 0.08 : 0);
         } else {
-          // Classic / Gallery: crisp balanced optical placement
           const extraV = photoAreaH - ph;
           py = edgePad + extraV * 0.25;
         }
 
-        // Bottom caption area aligns horizontally with the photo frame for crisp Swiss alignment,
-        // yet stays strictly inside the print safe zone!
+        // barRect spans the FULL visible white band [photoBottom, canvasH] so text centers optically
         const barTop = py + ph;
-        const maxBottom = canvasH - enforcedSafe;
-        const barH = Math.max(desiredBarH, maxBottom - barTop - Math.max(0, edgePad - enforcedSafe) * 0.45);
         barRect = {
           x: Math.max(edgePad, px),
           y: barTop,
           w: Math.min(availW, pw),
-          h: Math.max(0, Math.min(barH, maxBottom - barTop)),
+          h: Math.max(0, canvasH - barTop),
         };
       }
 

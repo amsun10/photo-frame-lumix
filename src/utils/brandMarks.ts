@@ -227,3 +227,77 @@ export function drawBrandMark(
   ctx.restore();
   return drawnW;
 }
+
+/** Measure exact rendered pixel width of a brand mark without drawing it. */
+export function measureBrandMarkWidth(
+  ctx: CanvasRenderingContext2D,
+  brand: ConcreteBrand,
+  height: number,
+  showAccent: boolean
+): number {
+  ctx.save();
+  const measureTracked = (text: string, fontSpec: string, letterSpacingPx: number): number => {
+    ctx.font = fontSpec;
+    const chars = Array.from(text);
+    const total = chars.reduce((acc, ch) => acc + ctx.measureText(ch).width, 0);
+    return total + Math.max(0, chars.length - 1) * letterSpacingPx;
+  };
+  let w = 0;
+  switch (brand) {
+    case 'lumix': {
+      const fs = Math.round(height * 0.96);
+      w = measureTracked('LUMIX', `800 ${fs}px "SF Pro Display", "Segoe UI", "Helvetica Neue", Arial, sans-serif`, fs * 0.14);
+      break;
+    }
+    case 'panasonic': {
+      const fs = Math.round(height * 0.88);
+      w = measureTracked('Panasonic', `700 ${fs}px "SF Pro Display", "Segoe UI", Arial, sans-serif`, fs * 0.02);
+      break;
+    }
+    case 'leica':
+      w = height * 1.12;
+      break;
+    case 'sony': {
+      const fs = Math.round(height * 0.86);
+      w = measureTracked('SONY', `600 ${fs}px "Georgia", "Times New Roman", serif`, fs * 0.18);
+      break;
+    }
+    case 'canon': {
+      const fs = Math.round(height * 0.94);
+      w = measureTracked('Canon', `700 ${fs}px "Georgia", "Times New Roman", serif`, fs * 0.02);
+      break;
+    }
+    case 'nikon': {
+      const fs = Math.round(height * 0.90);
+      w = measureTracked('Nikon', `italic 800 ${fs}px "SF Pro Display", "Segoe UI", Arial, sans-serif`, fs * 0.04) + (showAccent ? height * 0.68 : 0);
+      break;
+    }
+    case 'fujifilm': {
+      const fs = Math.round(height * 0.82);
+      w = measureTracked('FUJIFILM', `700 ${fs}px "SF Pro Display", "Segoe UI", Arial, sans-serif`, fs * 0.10);
+      break;
+    }
+    case 'om': {
+      const fs = Math.round(height * 0.80);
+      w = measureTracked('OM SYSTEM', `700 ${fs}px "SF Pro Display", "Segoe UI", Arial, sans-serif`, fs * 0.12);
+      break;
+    }
+    case 'olympus': {
+      const fs = Math.round(height * 0.82);
+      w = measureTracked('OLYMPUS', `700 ${fs}px "SF Pro Display", "Segoe UI", Arial, sans-serif`, fs * 0.12);
+      break;
+    }
+    case 'hasselblad': {
+      const fs = Math.round(height * 0.74);
+      w = measureTracked('HASSELBLAD', `500 ${fs}px "SF Pro Display", "Segoe UI", Arial, sans-serif`, fs * 0.24);
+      break;
+    }
+    case 'ricoh': {
+      const fs = Math.round(height * 0.84);
+      w = measureTracked('RICOH', `700 ${fs}px "SF Pro Display", "Segoe UI", Arial, sans-serif`, fs * 0.15) + (showAccent ? height * 0.64 : 0);
+      break;
+    }
+  }
+  ctx.restore();
+  return w;
+}

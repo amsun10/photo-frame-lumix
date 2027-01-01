@@ -1,9 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Download, FolderOpen, Printer, Scan, SlidersHorizontal, UploadCloud } from 'lucide-react';
+import {
+  Download,
+  FolderOpen,
+  LayoutGrid,
+  PanelLeft,
+  PanelRight,
+  Printer,
+  RotateCcw,
+  Scan,
+  SlidersHorizontal,
+  UploadCloud,
+} from 'lucide-react';
 import { CanvasStage } from './components/CanvasStage';
 import { ExportModal, type ModalTab } from './components/ExportModal';
 import { Filmstrip } from './components/Filmstrip';
 import { Inspector } from './components/Inspector';
+import { LeftPanel } from './components/LeftPanel';
 import { DEFAULT_SETTINGS } from './constants/papers';
 import type {
   BackdropId,
@@ -50,7 +62,12 @@ export const App: React.FC = () => {
   const [exportOptions, setExportOptions] = useState<ExportOptions>(DEFAULT_EXPORT_OPTIONS);
   const [exportOpen, setExportOpen] = useState(false);
   const [modalInitialTab, setModalInitialTab] = useState<ModalTab>('export');
-  const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
+  const [leftOpen, setLeftOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth > 1024 : true
+  );
+  const [rightOpen, setRightOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth > 1024 : true
+  );
   const [dragging, setDragging] = useState(false);
   const [userPresets, setUserPresets] = useState<SavedPreset[]>(() => loadUserPresets());
   const [toast, setToast] = useState<string | null>(null);
@@ -332,7 +349,10 @@ export const App: React.FC = () => {
         target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
       if (e.key === 'Escape') {
         setExportOpen(false);
-        setMobileInspectorOpen(false);
+        if (window.innerWidth <= 1024) {
+          setLeftOpen(false);
+          setRightOpen(false);
+        }
         return;
       }
       if (inInput) return;
@@ -356,6 +376,26 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [photos, activePhoto]);
 
+  const toggleLeftPanel = () => {
+    setLeftOpen((v) => {
+      const next = !v;
+      if (next && typeof window !== 'undefined' && window.innerWidth <= 1024) {
+        setRightOpen(false);
+      }
+      return next;
+    });
+  };
+
+  const toggleRightPanel = () => {
+    setRightOpen((v) => {
+      const next = !v;
+      if (next && typeof window !== 'undefined' && window.innerWidth <= 1024) {
+        setLeftOpen(false);
+      }
+      return next;
+    });
+  };
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -365,11 +405,49 @@ export const App: React.FC = () => {
               <div className="brand-mark-inner" />
             </div>
             <span className="brand-title">LUMIX FRAME</span>
-            <span className="brand-sub">4 / 5 / 6 寸冲印相框</span>
+            <span className="brand-sub desktop-wide-only">4 / 5 / 6 寸冲印相框</span>
           </div>
+          <button
+            className={`btn btn-sm btn-icon desktop-only ${leftOpen ? 'btn-panel-active' : 'btn-ghost'}`}
+            onClick={toggleLeftPanel}
+            title={leftOpen ? '收起左栏（模板 / 相纸 / 滤镜）' : '展开左栏（模板 / 相纸 / 滤镜）'}
+            aria-label={leftOpen ? '收起左栏' : '展开左栏'}
+          >
+            <PanelLeft size={15} />
+          </button>
         </div>
 
         <div className="topbar-center desktop-only">
+          <div className="scope-topbar-wrap">
+            <div className="scope-segmented scope-segmented-topbar" role="group" aria-label="编辑作用域">
+              <button
+                className={`scope-btn ${editScope === 'global' ? 'active' : ''}`}
+                onClick={() => setEditScope('global')}
+              >
+                全局默认{photos.length > 1 ? ` (${photos.length})` : ''}
+              </button>
+              <button
+                className={`scope-btn ${editScope === 'single' ? 'active' : ''}`}
+                onClick={() => setEditScope('single')}
+                disabled={!activePhoto}
+              >
+                仅当前照片{hasSingleOverride ? ' •' : ''}
+              </button>
+            </div>
+            {editScope === 'single' && hasSingleOverride && (
+              <button
+                className="btn btn-sm btn-ghost btn-icon"
+                style={{ height: 26, width: 26 }}
+                onClick={handleClearSingleOverride}
+                title="恢复跟随全局设置"
+              >
+                <RotateCcw size={12} />
+              </button>
+            )}
+          </div>
+
+          <div className="topbar-divider" />
+
           <div className="backdrop-switcher" role="group" aria-label="预览背景色">
             {BACKDROPS.map((b) => (
               <button
@@ -403,14 +481,21 @@ export const App: React.FC = () => {
             onClick={() => fileInputRef.current?.click()}
           >
             <FolderOpen size={14} />
-            导入照片
+            导入
           </button>
           <button
-            className="btn btn-sm mobile-only"
-            onClick={() => setMobileInspectorOpen(true)}
+            className={`btn btn-sm mobile-only ${leftOpen ? 'btn-toggle-active' : ''}`}
+            onClick={toggleLeftPanel}
+          >
+            <LayoutGrid size={14} />
+            选择
+          </button>
+          <button
+            className={`btn btn-sm mobile-only ${rightOpen ? 'btn-toggle-active' : ''}`}
+            onClick={toggleRightPanel}
           >
             <SlidersHorizontal size={14} />
-            参数
+            精调
           </button>
           <button
             className="btn btn-sm"
@@ -435,10 +520,26 @@ export const App: React.FC = () => {
             <Download size={14} />
             导出
           </button>
+          <button
+            className={`btn btn-sm btn-icon desktop-only ${rightOpen ? 'btn-panel-active' : 'btn-ghost'}`}
+            onClick={toggleRightPanel}
+            title={rightOpen ? '收起右栏（构图 / 样式 / 参数）' : '展开右栏（构图 / 样式 / 参数）'}
+            aria-label={rightOpen ? '收起右栏' : '展开右栏'}
+          >
+            <PanelRight size={15} />
+          </button>
         </div>
       </header>
 
       <div className="workspace">
+        <LeftPanel
+          open={leftOpen}
+          onCloseMobile={() => setLeftOpen(false)}
+          photo={activePhoto}
+          effectiveSettings={effectiveSettings}
+          onPatchSettings={handlePatchSettings}
+        />
+
         <CanvasStage
           photo={activePhoto}
           settings={effectiveSettings}
@@ -449,19 +550,22 @@ export const App: React.FC = () => {
           onLoadDemo={() => void handleLoadDemo()}
         />
 
-        {mobileInspectorOpen && (
-          <div className="mobile-scrim mobile-only" onClick={() => setMobileInspectorOpen(false)} />
+        {(leftOpen || rightOpen) && (
+          <div
+            className="mobile-scrim mobile-only"
+            onClick={() => {
+              setLeftOpen(false);
+              setRightOpen(false);
+            }}
+          />
         )}
 
         <Inspector
-          open={mobileInspectorOpen}
-          onClose={() => setMobileInspectorOpen(false)}
+          open={rightOpen}
+          onCloseMobile={() => setRightOpen(false)}
           photo={activePhoto}
           effectiveSettings={effectiveSettings}
           editScope={editScope}
-          onScopeChange={setEditScope}
-          hasSingleOverride={hasSingleOverride}
-          onClearSingleOverride={handleClearSingleOverride}
           onPatchSettings={handlePatchSettings}
           onCropChange={handleCropChange}
           onResetCrop={handleResetCrop}

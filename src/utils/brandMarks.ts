@@ -2,6 +2,23 @@ import type { BrandLogoId } from '../types';
 
 export type ConcreteBrand = Exclude<BrandLogoId, 'auto' | 'custom' | 'none'>;
 
+/** Official LUMIX vector wordmark path (500×114 viewBox; ink bounds x:10..490, y:10.4..103.7).
+ *  Trademark of Panasonic Holdings Corporation; used strictly for EXIF camera identification. */
+const LUMIX_WORDMARK_PATH =
+  'm 285.4,103.6 28.8,-43.6 -0.1,8.6 0,34.9 17.2,0 0,-70.6 -17.1,0 -37.8,56.8 -37,-56.8 -17.1,0 0,70.6 17.2,0 0,-34.9 -0.1,-8.6 28.8,43.6 z M 10,10.4 10,99.1 c 0,3.1 2.1,4.6 4.8,4.6 l 80.9,0 0,-12.5 -63.3,0 c -1.7,0 -2.4,-1.1 -2.4,-3.2 l 0,-77.6 z m 179.4,93.3 c 4.7,0 5.9,-1.8 8.3,-4.8 2.4,-3 5.9,-11.3 5.9,-20.8 l 0,-45 -17.2,0 0,41.9 c 0,5.8 0,11.6 -2.2,13.8 -2.2,2.2 -5.4,2.7 -10.7,2.7 l -35.6,0 c -5.4,0 -8.5,-0.4 -10.7,-2.7 -2.2,-2.2 -2.2,-8 -2.2,-13.8 l 0,-41.9 -17.2,0 0,45 c 0,9.5 3.6,17.8 5.9,20.8 2.4,3 3.5,4.8 8.3,4.8 z m 182.3,0 -17.2,0 0,-70.6 17.2,0 z M 490,103.5 447.7,67 l 39.4,-33.9 -21.8,0 -28.6,24.5 -28.4,-24.6 -21.9,0 39.6,34.1 -42.4,36.7 21.8,0 31.5,-27.3 31.4,27.2 z';
+const LUMIX_INK_MIN_X = 10;
+const LUMIX_INK_W = 480;
+const LUMIX_INK_H = 93.3;
+const LUMIX_INK_MID_Y = 57.05;
+const LUMIX_SCALE_BOOST = 1.06;
+
+let cachedLumixPath2D: Path2D | null = null;
+function getLumixPath2D(): Path2D | null {
+  if (typeof Path2D === 'undefined') return null;
+  if (!cachedLumixPath2D) cachedLumixPath2D = new Path2D(LUMIX_WORDMARK_PATH);
+  return cachedLumixPath2D;
+}
+
 export const BRAND_OPTIONS: Array<{ id: BrandLogoId; label: string }> = [
   { id: 'auto', label: '自动识别' },
   { id: 'lumix', label: 'LUMIX' },
@@ -137,18 +154,23 @@ export function drawBrandMark(
 
   switch (brand) {
     case 'lumix': {
-      // Bespoke architectural geometric LUMIX lockup with hairline precision accent bar
-      const fs = Math.round(height * 0.92);
-      const font = `800 ${fs}px "Inter", "Helvetica Neue", Arial, sans-serif`;
-      drawnW = renderWordmark('LUMIX', font, fs * 0.22, {
-        withDot: false,
-      });
-      if (showAccent) {
-        const startX = align === 'center' ? x - drawnW / 2 : x;
-        const barW = drawnW * 0.22;
-        const barH = Math.max(1.2, height * 0.085);
-        ctx.fillStyle = accentColor;
-        ctx.fillRect(startX, centerY + height * 0.50, barW, barH);
+      // Official LUMIX vector wordmark rendered cleanly with Path2D for infinite DPI sharpness
+      const targetH = height * LUMIX_SCALE_BOOST;
+      const scale = targetH / LUMIX_INK_H;
+      drawnW = LUMIX_INK_W * scale;
+      const startX = align === 'center' ? x - drawnW / 2 : x;
+      const path = getLumixPath2D();
+      if (path) {
+        ctx.save();
+        ctx.translate(startX - LUMIX_INK_MIN_X * scale, centerY - LUMIX_INK_MID_Y * scale);
+        ctx.scale(scale, scale);
+        ctx.fillStyle = primaryColor;
+        ctx.fill(path);
+        ctx.restore();
+      } else {
+        const fs = Math.round(height * 0.92);
+        const font = `800 ${fs}px "Inter", "Helvetica Neue", Arial, sans-serif`;
+        drawnW = renderWordmark('LUMIX', font, fs * 0.22);
       }
       break;
     }
@@ -245,8 +267,8 @@ export function measureBrandMarkWidth(
   let w = 0;
   switch (brand) {
     case 'lumix': {
-      const fs = Math.round(height * 0.92);
-      w = measureTracked('LUMIX', `800 ${fs}px "Inter", "Helvetica Neue", Arial, sans-serif`, fs * 0.22);
+      const targetH = height * LUMIX_SCALE_BOOST;
+      w = (LUMIX_INK_W / LUMIX_INK_H) * targetH;
       break;
     }
     case 'panasonic': {

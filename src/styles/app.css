@@ -24,8 +24,8 @@
   --radius-md: 9px;
   --radius-lg: 12px;
   --header-h: 54px;
-  --left-panel-w: 268px;
-  --inspector-w: 294px;
+  --left-panel-w: 282px;
+  --inspector-w: 286px;
   --filmstrip-h: 92px;
 }
 
@@ -668,11 +668,24 @@ button {
   color: var(--text-primary);
 }
 
+.compose-block {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding-top: 9px;
+  margin-top: 2px;
+  border-top: 1px solid var(--border);
+}
+
 .inspector-tabs {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
+}
+
+.inspector-tabs-2 {
+  grid-template-columns: repeat(2, 1fr);
 }
 
 .inspector-tabs-4 {

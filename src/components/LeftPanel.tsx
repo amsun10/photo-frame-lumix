@@ -1,7 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, RotateCcw, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import { PAPER_ORDER, PAPER_SPECS, TEMPLATE_META } from '../constants/papers';
-import type { FilterId, FrameSettings, PaperId, PhotoItem, TemplateId } from '../types';
+import type {
+  CropState,
+  FilterId,
+  FrameSettings,
+  OverlayStyleId,
+  PaperId,
+  PhotoItem,
+  TemplateId,
+} from '../types';
 import {
   FILTER_PRESETS,
   generateFilterThumbnails,
@@ -17,7 +25,32 @@ interface LeftPanelProps {
   photo: PhotoItem | null;
   effectiveSettings: FrameSettings;
   onPatchSettings: (patch: Partial<FrameSettings>) => void;
+  onCropChange: (crop: CropState) => void;
+  onResetCrop: () => void;
 }
+
+const Switch: React.FC<{
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+  sub?: string;
+}> = ({ checked, onChange, label, sub }) => (
+  <div className="switch-row">
+    <div className="switch-label">
+      <span>{label}</span>
+      {sub && <span className="switch-sub">{sub}</span>}
+    </div>
+    <button
+      type="button"
+      className={`switch ${checked ? 'on' : ''}`}
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+    >
+      <span className="switch-knob" />
+    </button>
+  </div>
+);
 
 const TemplatePreview: React.FC<{ id: TemplateId }> = ({ id }) => {
   if (id === 'maximize') {
@@ -102,10 +135,14 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
   photo,
   effectiveSettings,
   onPatchSettings,
+  onCropChange,
+  onResetCrop,
 }) => {
   const [secTemplate, setSecTemplate] = useState(true);
   const [secPaper, setSecPaper] = useState(true);
   const [secFilter, setSecFilter] = useState(true);
+  const [showMoreCompose, setShowMoreCompose] = useState(false);
+  const [showSafeZone, setShowSafeZone] = useState(false);
   const [showFilterTune, setShowFilterTune] = useState(false);
   const [filterThumbs, setFilterThumbs] = useState<Record<string, string>>({});
   const [lutError, setLutError] = useState<string | null>(null);
@@ -114,6 +151,9 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
   const s = effectiveSettings;
   const hasFilterTweaks =
     s.filterId !== 'none' || s.filterGrain > 0 || s.filterVignette > 0;
+  const hasCropTweaks = Boolean(
+    photo && (photo.crop.scale > 1 || photo.crop.offsetX !== 0 || photo.crop.offsetY !== 0)
+  );
 
   useEffect(() => {
     if (!open || !photo) return;
@@ -171,16 +211,19 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
   };
 
   return (
-    <aside className={`sidebar sidebar-left ${open ? 'open' : 'collapsed'}`} aria-label="模板、相纸与滤镜">
+    <aside
+      className={`sidebar sidebar-left ${open ? 'open' : 'collapsed'}`}
+      aria-label="模板构图、相纸与滤镜"
+    >
       <div className="sidebar-header mobile-drawer-header">
-        <span className="sidebar-header-title">模板 · 相纸 · 滤镜</span>
+        <span className="sidebar-header-title">模板构图 · 相纸 · 滤镜</span>
         <button className="btn btn-sm btn-ghost" onClick={onCloseMobile} title="收起左栏">
           <X size={15} />
         </button>
       </div>
 
       <div className="sidebar-body">
-        {/* 1. Templates */}
+        {/* 1. Templates + Composition (merged) */}
         <section className="accordion-section">
           <button
             type="button"
@@ -189,7 +232,7 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
           >
             <span className="accordion-title">
               {secTemplate ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-              相框模板
+              模板与构图
             </span>
             <span className="accordion-meta">
               {TEMPLATE_META.find((t) => t.id === s.template)?.name}
@@ -215,11 +258,140 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
                   </button>
                 ))}
               </div>
+
+              {/* Primary Composition Controls (always visible right beneath templates) */}
+              <div className="compose-block">
+                <div className="segmented">
+                  <button
+                    className={`seg-btn ${s.fitMode === 'contain' ? 'active' : ''}`}
+                    onClick={() => onPatchSettings({ fitMode: 'contain' })}
+                  >
+                    完整保留（无裁切）
+                  </button>
+                  <button
+                    className={`seg-btn ${s.fitMode === 'cover' ? 'active' : ''}`}
+                    onClick={() => onPatchSettings({ fitMode: 'cover' })}
+                  >
+                    填充裁切
+                  </button>
+                </div>
+
+                <div className="control-row">
+                  <div className="control-label-row">
+                    <span>外留白边距</span>
+                    <span className="control-value">{s.paddingPercent.toFixed(1)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={14}
+                    step={0.2}
+                    value={s.paddingPercent}
+                    onChange={(e) => onPatchSettings({ paddingPercent: Number(e.target.value) })}
+                  />
+                </div>
+
+                {s.template !== 'matte' && (
+                  <div className="control-row">
+                    <div className="control-label-row">
+                      <span>{s.template === 'maximize' ? '文字条高度比例' : '底栏高度比例'}</span>
+                      <span className="control-value">{Math.round(s.barHeightScale * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={1.6}
+                      step={0.05}
+                      value={s.barHeightScale}
+                      onChange={(e) => onPatchSettings({ barHeightScale: Number(e.target.value) })}
+                    />
+                  </div>
+                )}
+
+                {s.template === 'maximize' && (
+                  <div className="field-item">
+                    <label>悬浮文字底衬</label>
+                    <div className="segmented">
+                      {(
+                        [
+                          ['gradient', '柔和渐变'],
+                          ['transparent', '纯透明'],
+                          ['frosted', '半透明条'],
+                        ] as Array<[OverlayStyleId, string]>
+                      ).map(([val, label]) => (
+                        <button
+                          key={val}
+                          className={`seg-btn ${s.overlayStyle === val ? 'active' : ''}`}
+                          onClick={() => onPatchSettings({ overlayStyle: val })}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Secondary Composition Tweaks (collapsible to keep sidebar concise) */}
+                <div className="filter-tune-head">
+                  <button
+                    type="button"
+                    className="filter-tune-toggle"
+                    onClick={() => setShowMoreCompose((v) => !v)}
+                  >
+                    {showMoreCompose ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                    更多构图微调
+                  </button>
+                  {hasCropTweaks && (
+                    <button
+                      className="btn btn-sm btn-ghost"
+                      style={{ height: 22, padding: '0 6px', fontSize: 11 }}
+                      onClick={onResetCrop}
+                    >
+                      <RotateCcw size={10} />
+                      重置
+                    </button>
+                  )}
+                </div>
+
+                {showMoreCompose && (
+                  <div className="filter-tune-body">
+                    {photo && (
+                      <div className="control-row">
+                        <div className="control-label-row">
+                          <span>画面缩放（可拖动画布平移）</span>
+                          <span className="control-value">{photo.crop.scale.toFixed(2)}×</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={1}
+                          max={3}
+                          step={0.02}
+                          value={photo.crop.scale}
+                          onChange={(e) =>
+                            onCropChange({ ...photo.crop, scale: Number(e.target.value) })
+                          }
+                        />
+                      </div>
+                    )}
+                    {s.template === 'maximize' && (
+                      <Switch
+                        checked={s.allowMicroCrop}
+                        onChange={(v) => onPatchSettings({ allowMicroCrop: v })}
+                        label="微幅裁切锁定四边等宽"
+                        sub="比例差 ≤3% 时微裁 1%~2%"
+                      />
+                    )}
+                    {!photo && s.template !== 'maximize' && (
+                      <div className="filter-note">导入照片后可调整画面缩放与平移。</div>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </section>
 
-        {/* 2. Target Paper */}
+        {/* 2. Target Paper + Print Safe Margin */}
         <section className="accordion-section">
           <button
             type="button"
@@ -304,6 +476,49 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
                   </div>
                 </div>
               )}
+
+              {/* Print Safe Margin (grouped naturally under Target Paper, collapsed by default) */}
+              <div className="filter-tune-head">
+                <button
+                  type="button"
+                  className="filter-tune-toggle"
+                  onClick={() => setShowSafeZone((v) => !v)}
+                >
+                  {showSafeZone ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                  冲印防吃边（安全区 {s.safeMarginMm.toFixed(1)}mm）
+                </button>
+              </div>
+
+              {showSafeZone && (
+                <div className="filter-tune-body">
+                  <Switch
+                    checked={s.enforceSafeMargin}
+                    onChange={(v) => onPatchSettings({ enforceSafeMargin: v })}
+                    label="内容自动避开裁切区"
+                    sub="防止冲印店切掉底栏文字或细白边"
+                  />
+                  <Switch
+                    checked={s.showSafeMarginGuide}
+                    onChange={(v) => onPatchSettings({ showSafeMarginGuide: v })}
+                    label="预览显示安全辅助线"
+                    sub="导出与打印成品不含辅助线"
+                  />
+                  <div className="control-row">
+                    <div className="control-label-row">
+                      <span>安全边距宽度</span>
+                      <span className="control-value">{s.safeMarginMm.toFixed(1)} mm</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={1}
+                      max={5}
+                      step={0.5}
+                      value={s.safeMarginMm}
+                      onChange={(e) => onPatchSettings({ safeMarginMm: Number(e.target.value) })}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </section>
@@ -378,7 +593,6 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
                 )}
               </div>
 
-              {/* Auto-expand fine-tuning sliders when a filter or grain/vignette is active */}
               <div className="filter-tune-head">
                 <button
                   type="button"

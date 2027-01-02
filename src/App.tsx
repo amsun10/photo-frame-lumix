@@ -410,7 +410,7 @@ export const App: React.FC = () => {
           <button
             className={`btn btn-sm btn-icon desktop-only ${leftOpen ? 'btn-panel-active' : 'btn-ghost'}`}
             onClick={toggleLeftPanel}
-            title={leftOpen ? '收起左栏（模板 / 相纸 / 滤镜）' : '展开左栏（模板 / 相纸 / 滤镜）'}
+            title={leftOpen ? '收起左栏（模板与构图 / 相纸 / 滤镜）' : '展开左栏（模板与构图 / 相纸 / 滤镜）'}
             aria-label={leftOpen ? '收起左栏' : '展开左栏'}
           >
             <PanelLeft size={15} />
@@ -523,7 +523,7 @@ export const App: React.FC = () => {
           <button
             className={`btn btn-sm btn-icon desktop-only ${rightOpen ? 'btn-panel-active' : 'btn-ghost'}`}
             onClick={toggleRightPanel}
-            title={rightOpen ? '收起右栏（构图 / 样式 / 参数）' : '展开右栏（构图 / 样式 / 参数）'}
+            title={rightOpen ? '收起右栏（样式 / 参数）' : '展开右栏（样式 / 参数）'}
             aria-label={rightOpen ? '收起右栏' : '展开右栏'}
           >
             <PanelRight size={15} />
@@ -538,6 +538,8 @@ export const App: React.FC = () => {
           photo={activePhoto}
           effectiveSettings={effectiveSettings}
           onPatchSettings={handlePatchSettings}
+          onCropChange={handleCropChange}
+          onResetCrop={handleResetCrop}
         />
 
         <CanvasStage
@@ -567,8 +569,6 @@ export const App: React.FC = () => {
           effectiveSettings={effectiveSettings}
           editScope={editScope}
           onPatchSettings={handlePatchSettings}
-          onCropChange={handleCropChange}
-          onResetCrop={handleResetCrop}
           onPatchExif={handlePatchExif}
           onResetExif={handleResetExif}
           userPresets={userPresets}

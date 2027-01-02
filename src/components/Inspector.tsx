@@ -1,7 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
   BookmarkPlus,
-  LayoutGrid,
   Palette,
   RotateCcw,
   SlidersHorizontal,
@@ -12,17 +11,15 @@ import {
 import { FRAME_COLOR_PRESETS } from '../constants/papers';
 import type {
   BrandLogoId,
-  CropState,
   FontStyleId,
   FrameSettings,
-  OverlayStyleId,
   PhotoItem,
   SavedPreset,
 } from '../types';
 import { BRAND_OPTIONS } from '../utils/brandMarks';
 import { BUILTIN_PRESETS } from '../utils/presetStorage';
 
-type InspectorTab = 'layout' | 'style' | 'caption';
+type InspectorTab = 'style' | 'caption';
 
 interface InspectorProps {
   open: boolean;
@@ -31,8 +28,6 @@ interface InspectorProps {
   effectiveSettings: FrameSettings;
   editScope: 'global' | 'single';
   onPatchSettings: (patch: Partial<FrameSettings>) => void;
-  onCropChange: (crop: CropState) => void;
-  onResetCrop: () => void;
   onPatchExif: (patch: Partial<PhotoItem['exifOverride']>) => void;
   onResetExif: () => void;
   userPresets: SavedPreset[];
@@ -73,8 +68,6 @@ export const Inspector: React.FC<InspectorProps> = ({
   effectiveSettings,
   editScope,
   onPatchSettings,
-  onCropChange,
-  onResetCrop,
   onPatchExif,
   onResetExif,
   userPresets,
@@ -84,7 +77,7 @@ export const Inspector: React.FC<InspectorProps> = ({
   onSyncCurrentToAll,
   totalPhotos,
 }) => {
-  const [tab, setTab] = useState<InspectorTab>('layout');
+  const [tab, setTab] = useState<InspectorTab>('style');
   const [presetName, setPresetName] = useState('');
   const logoInputRef = useRef<HTMLInputElement>(null);
 
@@ -114,23 +107,19 @@ export const Inspector: React.FC<InspectorProps> = ({
   const s = effectiveSettings;
 
   return (
-    <aside className={`sidebar sidebar-right inspector ${open ? 'open' : 'collapsed'}`} aria-label="构图、样式与参数精调">
+    <aside
+      className={`sidebar sidebar-right inspector ${open ? 'open' : 'collapsed'}`}
+      aria-label="样式与参数精调"
+    >
       <div className="sidebar-header mobile-drawer-header">
-        <span className="sidebar-header-title">构图 · 样式 · 参数</span>
+        <span className="sidebar-header-title">样式 · 参数</span>
         <button className="btn btn-sm btn-ghost" onClick={onCloseMobile} title="收起右栏">
           <X size={15} />
         </button>
       </div>
 
-      {/* 3 Focused Fine-Tuning Tabs */}
-      <div className="inspector-tabs">
-        <button
-          className={`tab-btn ${tab === 'layout' ? 'active' : ''}`}
-          onClick={() => setTab('layout')}
-        >
-          <LayoutGrid size={13} />
-          构图
-        </button>
+      {/* 2 Clean Focused Tabs */}
+      <div className="inspector-tabs inspector-tabs-2">
         <button
           className={`tab-btn ${tab === 'style' ? 'active' : ''}`}
           onClick={() => setTab('style')}
@@ -148,151 +137,6 @@ export const Inspector: React.FC<InspectorProps> = ({
       </div>
 
       <div className="inspector-body">
-        {tab === 'layout' && (
-          <>
-            <section className="section">
-              <div className="section-header">
-                <span className="section-title">比例适配与构图微调</span>
-                {photo &&
-                  (photo.crop.scale > 1 || photo.crop.offsetX !== 0 || photo.crop.offsetY !== 0) && (
-                    <button className="btn btn-sm btn-ghost" onClick={onResetCrop}>
-                      <RotateCcw size={11} />
-                      重置
-                    </button>
-                  )}
-              </div>
-              <div className="segmented">
-                <button
-                  className={`seg-btn ${s.fitMode === 'contain' ? 'active' : ''}`}
-                  onClick={() => onPatchSettings({ fitMode: 'contain' })}
-                >
-                  完整保留（无裁切）
-                </button>
-                <button
-                  className={`seg-btn ${s.fitMode === 'cover' ? 'active' : ''}`}
-                  onClick={() => onPatchSettings({ fitMode: 'cover' })}
-                >
-                  填充裁切
-                </button>
-              </div>
-
-              {photo && (
-                <div className="control-row">
-                  <div className="control-label-row">
-                    <span>画面缩放（可拖动画布平移）</span>
-                    <span className="control-value">{photo.crop.scale.toFixed(2)}×</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={1}
-                    max={3}
-                    step={0.02}
-                    value={photo.crop.scale}
-                    onChange={(e) =>
-                      onCropChange({ ...photo.crop, scale: Number(e.target.value) })
-                    }
-                  />
-                </div>
-              )}
-
-              <div className="control-row">
-                <div className="control-label-row">
-                  <span>外留白边距</span>
-                  <span className="control-value">{s.paddingPercent.toFixed(1)}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={14}
-                  step={0.2}
-                  value={s.paddingPercent}
-                  onChange={(e) => onPatchSettings({ paddingPercent: Number(e.target.value) })}
-                />
-              </div>
-
-              {s.template === 'maximize' && (
-                <>
-                  <div className="field-item">
-                    <label>悬浮文字底衬（余量极小时生效）</label>
-                    <div className="segmented">
-                      {(
-                        [
-                          ['gradient', '柔和渐变'],
-                          ['transparent', '纯透明'],
-                          ['frosted', '半透明条'],
-                        ] as Array<[OverlayStyleId, string]>
-                      ).map(([val, label]) => (
-                        <button
-                          key={val}
-                          className={`seg-btn ${s.overlayStyle === val ? 'active' : ''}`}
-                          onClick={() => onPatchSettings({ overlayStyle: val })}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <Switch
-                    checked={s.allowMicroCrop}
-                    onChange={(v) => onPatchSettings({ allowMicroCrop: v })}
-                    label="微幅裁切锁定四边等宽"
-                    sub="比例差 ≤3% 时微裁 1%~2%"
-                  />
-                </>
-              )}
-
-              {s.template !== 'matte' && (
-                <div className="control-row">
-                  <div className="control-label-row">
-                    <span>{s.template === 'maximize' ? '文字条高度比例' : '底栏高度比例'}</span>
-                    <span className="control-value">{Math.round(s.barHeightScale * 100)}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0.5}
-                    max={1.6}
-                    step={0.05}
-                    value={s.barHeightScale}
-                    onChange={(e) => onPatchSettings({ barHeightScale: Number(e.target.value) })}
-                  />
-                </div>
-              )}
-            </section>
-
-            <section className="section">
-              <div className="section-header">
-                <span className="section-title">冲印防吃边（裁切安全区）</span>
-              </div>
-              <Switch
-                checked={s.enforceSafeMargin}
-                onChange={(v) => onPatchSettings({ enforceSafeMargin: v })}
-                label="内容自动避开裁切区"
-                sub="防止冲印店切掉底栏文字或细白边"
-              />
-              <Switch
-                checked={s.showSafeMarginGuide}
-                onChange={(v) => onPatchSettings({ showSafeMarginGuide: v })}
-                label="预览显示安全辅助线"
-                sub="导出与打印成品不含辅助线"
-              />
-              <div className="control-row">
-                <div className="control-label-row">
-                  <span>安全边距宽度</span>
-                  <span className="control-value">{s.safeMarginMm.toFixed(1)} mm</span>
-                </div>
-                <input
-                  type="range"
-                  min={1}
-                  max={5}
-                  step={0.5}
-                  value={s.safeMarginMm}
-                  onChange={(e) => onPatchSettings({ safeMarginMm: Number(e.target.value) })}
-                />
-              </div>
-            </section>
-          </>
-        )}
-
         {tab === 'style' && (
           <>
             <section className="section">
